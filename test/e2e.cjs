@@ -77,6 +77,10 @@ const mime = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css
   await tab('730');
   assert(await page.getByRole('checkbox').last().isChecked());
   await page.screenshot({ path: process.env.SHOT730, fullPage: true });
+  await tab('Guida');
+  await page.getByText('Deduzione e detrazione').click();
+  await page.getByText('Dove stanno i tuoi numeri').waitFor();
+  await page.screenshot({ path: process.env.SHOTG || '/dev/null', type: 'png', fullPage: true });
   await page.evaluate(() => navigator.serviceWorker.ready);
   await page.reload();
   await ctx.setOffline(true);

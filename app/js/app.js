@@ -2,6 +2,7 @@ import * as c from './calc.js';
 import * as db from './store.js';
 import { viewAndamento } from './andamento.js';
 import { viewDichiarazione } from './dichiarazione.js';
+import { viewGuida } from './guida.js';
 import { parseNoipa, parsePayslip, readPdfText } from './noipa.js';
 import { exportBackup, importBackup } from './backup.js';
 
@@ -328,7 +329,7 @@ async function upgradePayslips({ entries, documents }) {
   }
 }
 
-const TABS = { andamento: ['Andamento', (data) => viewAndamento(data, state.year, { h, card, stat, eur })], mese: ['Mese', viewMese], voci: ['Voci', viewVoci], documenti: ['Documenti', viewDocumenti], pensione: ['Pensione', viewPensione], dichiarazione: ['730', (data) => viewDichiarazione(data, state.year, { h, card, eur, dateIt, download, setCheck })], profilo: ['Profilo', viewProfilo] };
+const TABS = { andamento: ['Andamento', (data) => viewAndamento(data, state.year, { h, card, stat, eur })], mese: ['Mese', viewMese], voci: ['Voci', viewVoci], documenti: ['Documenti', viewDocumenti], pensione: ['Pensione', viewPensione], dichiarazione: ['730', (data) => viewDichiarazione(data, state.year, { h, card, eur, dateIt, download, setCheck })], guida: ['Guida', (data) => viewGuida(data, state.year, { h, card, eur })], profilo: ['Profilo', viewProfilo] };
 
 function setCheck(key, value) {
   save(async () => {

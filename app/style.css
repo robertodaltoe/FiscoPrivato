@@ -27,3 +27,4 @@ table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}td,t
 :root{--series:#2a78d6}@media (prefers-color-scheme:dark){:root{--series:#3987e5}}
 .meter{width:100%;height:10px;display:block;margin:4px 0 12px}.meter .track{fill:var(--line)}.meter .fill{fill:var(--series)}
 details{margin-top:8px}summary{cursor:pointer;color:var(--accent)}
+a{color:var(--accent)}ol{padding-left:20px}ol li{margin-bottom:8px}ol p{margin:2px 0}
