@@ -8,6 +8,7 @@ export function viewDichiarazione(data, year, ui) {
   const items = checklist(data, year);
   const e = c.irpefEstimate(data.entries, year, data.profile);
   const health = c.healthDeduction(data.entries, year);
+  const other = c.otherDeductions(data.entries, year);
   const line = (label, value) => h('tr', {}, h('td', {}, label), h('td', {}, value));
   return [
     card('Scadenze', h('ul', { className: 'list' }, DEADLINES.map((d) => h('li', {}, h('div', {},
@@ -24,6 +25,7 @@ export function viewDichiarazione(data, year, ui) {
         line('IRPEF trattenuta', eur(e.withheld)),
         line('Acconti versati', eur(e.advances)),
         line('Spese sanitarie valide', eur(health.eligible)),
+        other.rows.map((r) => line(r.label, eur(r.eligible))),
         line(e.balance > 0 ? 'Saldo stimato a debito' : 'Saldo stimato a credito', eur(Math.abs(e.balance)))),
       !e.missing && e.unknown > 0 && h('p', { className: 'warn' }, `Mancano ${eur(e.unknown)} netti di compensi senza imponibile: questi numeri sono incompleti.`),
       h('p', { className: 'note' }, 'Se la precompilata riporta cifre diverse, fa fede la Certificazione Unica: cerca la voce che non torna prima di inviare.')),

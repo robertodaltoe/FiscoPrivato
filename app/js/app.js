@@ -8,13 +8,14 @@ import { parseNoipa, parsePayslip, readPdfText } from './noipa.js';
 import { exportBackup, importBackup } from './backup.js';
 
 const MONTHS = ['Gennaio', 'Febbraio', 'Marzo', 'Aprile', 'Maggio', 'Giugno', 'Luglio', 'Agosto', 'Settembre', 'Ottobre', 'Novembre', 'Dicembre'];
-const DOC_TYPES = ['Cedolino', 'Certificazione Unica', 'Compenso sportivo', 'Spesa sanitaria', 'Contratto di affitto', 'Fondo pensione', 'Estratto INPS', 'Dichiarazione precedente', 'Altro'];
+const DOC_TYPES = ['Cedolino', 'Certificazione Unica', 'Compenso sportivo', 'Spesa sanitaria', 'Altra spesa detraibile', 'Contratto di affitto', 'Fondo pensione', 'Estratto INPS', 'Dichiarazione precedente', 'Altro'];
 const FIELDS = {
   payslip: { label: 'Cedolino', amounts: { gross: 'Lordo', net: 'Netto pagato', irpef: 'IRPEF trattenuta', addiz: 'Addizionali trattenute', inps: 'Contributi previdenziali (quota tua)', espero: 'Contributo Espero (quota tua)' } },
   sport: { label: 'Compenso sportivo', amounts: { amount: 'Importo ricevuto' } },
   school: { label: 'Compenso dalla scuola (progetti)', amounts: { amount: 'Netto ricevuto con bonifico', taxable: 'Imponibile fiscale (se lo sai)', withheld: 'IRPEF trattenuta (se la sai)', inps: 'Contributi previdenziali trattenuti (se li sai)' } },
   refund: { label: 'Rimborso spese dalla scuola', amounts: { amount: 'Importo rimborsato' } },
   health: { label: 'Spesa sanitaria', amounts: { amount: 'Importo' } },
+  other: { label: 'Altra spesa detraibile', amounts: { amount: 'Importo' } },
 };
 
 const today = new Date();
@@ -53,6 +54,7 @@ function viewMese({ entries, profile }) {
   const m = c.monthlySummary(entries, state.year, state.month);
   const y = c.yearSummary(entries, state.year);
   const health = c.healthDeduction(entries, state.year);
+  const other = c.otherDeductions(entries, state.year);
   const sport = c.sportStatus(entries, state.year);
   const upTo = state.year < today.getFullYear() ? 12 : today.getMonth() + 1;
   const missing = c.missingPayslips(entries, state.year, upTo);
@@ -72,6 +74,8 @@ function viewMese({ entries, profile }) {
         h('li', {}, sport.irpefDue ? 'Compensi sportivi oltre 15.000 €: la parte eccedente è tassata.'
           : `Compensi sportivi ${eur(sport.total)}: esenti IRPEF, ancora ${eur(sport.toIrpef)} di margine.` + (sport.inpsDue ? ' Oltre 5.000 € sono dovuti contributi INPS.' : '')),
         h('li', {}, rentText(entries, profile)),
+        other.rows.length > 0 && h('li', {}, `Altre spese detraibili: detrazione stimata ${eur(other.deduction)}.`),
+        other.excluded > 0 && h('li', {}, `Altre spese per ${eur(other.excluded)} senza pagamento tracciabile: non si detraggono.`),
         duplicated(entries) && h('li', {}, 'Attenzione: in qualche mese ci sono sia un cedolino NoiPA sia uno inserito a mano. Controlla in "Voci" di non contarlo due volte.'),
       )),
     saldoCard(entries, profile),
@@ -104,6 +108,7 @@ function saldoCard(entries, profile) {
       line('Detrazione lavoro dipendente', `- ${eur(r.work)}`),
       line('Ulteriore detrazione', `- ${eur(r.wedge)}`),
       line('Spese sanitarie', `- ${eur(r.health)}`),
+      line('Altre spese detraibili', `- ${eur(r.other)}`),
       line('Affitto', r.rent == null ? 'manca un dato' : `- ${eur(r.rent)}`),
       line('IRPEF dovuta', eur(r.net)),
       line('Già trattenuta in busta', `- ${eur(r.withheld)}`),
@@ -128,14 +133,20 @@ function viewVoci({ entries }) {
     }
     if (state.entryType === 'school') entry.included = data.has('included');
     if (state.entryType === 'health') { entry.traceable = data.has('traceable'); entry.exempt = data.has('exempt'); }
+    if (state.entryType === 'other') { entry.category = data.get('category'); entry.traceable = data.has('traceable'); }
     save(() => db.put('entries', entry), 'Voce salvata.');
   } },
     row('Tipo', type),
+    state.entryType === 'other' && row('Categoria', select('category', Object.entries(c.OTHER).map(([k, r]) => [k, r.label]))),
     row(state.entryType === 'payslip' ? 'Data di pagamento' : 'Data', h('input', { type: 'date', name: 'date', required: true })),
     Object.entries(f.amounts).map(([k, label]) => row(label, h('input', { name: k, inputMode: 'decimal', placeholder: '0,00' }))),
     state.entryType === 'health' && [
       h('label', { className: 'check' }, h('input', { type: 'checkbox', name: 'traceable', checked: true }), ' Pagata con carta, bancomat o bonifico'),
       h('label', { className: 'check' }, h('input', { type: 'checkbox', name: 'exempt' }), ' Farmaco, dispositivo medico o struttura pubblica/accreditata'),
+    ],
+    state.entryType === 'other' && [
+      h('label', { className: 'check' }, h('input', { type: 'checkbox', name: 'traceable', checked: true }), ' Pagata con carta, bancomat o bonifico'),
+      h('p', { className: 'note' }, 'Limiti e percentuali sono applicati dall\'app. Non registrare le spese già rimborsate.'),
     ],
     state.entryType === 'school' && [
       h('label', { className: 'check' }, h('input', { type: 'checkbox', name: 'included' }), ' Già compreso nei totali di un cedolino NoiPA'),
@@ -153,7 +164,7 @@ function viewVoci({ entries }) {
     card('Importa cedolini (NoiPA e scuola)', row('Scegli uno o più PDF', slips), preview),
     card('Nuova voce', form),
     card(`Voci ${state.year}`, list.length ? h('ul', { className: 'list' }, list.map((e) => h('li', {},
-      h('div', {}, h('strong', {}, `${dateIt(e.date)} · ${FIELDS[e.type].label}`), h('br'),
+      h('div', {}, h('strong', {}, `${dateIt(e.date)} · ${e.type === 'other' ? c.OTHER[e.category].label : FIELDS[e.type].label}`), h('br'),
         e.type === 'payslip' ? `Netto ${eur(e.net)} · lordo ${eur(e.gross)}` : eur(e.amount), e.note ? ` · ${e.note}` : ''),
       h('button', { className: 'ghost', onclick: () => confirm('Eliminare questa voce?') && save(() => db.remove('entries', e.id), 'Voce eliminata.') }, 'Elimina'),
     ))) : h('p', {}, 'Ancora nessuna voce per questo anno.')),

@@ -40,6 +40,7 @@ export function checklist({ entries, documents, profile }, year) {
     has('school') && { id: 'school', label: 'Certificazione dei compensi della scuola', how: 'Chiedi in segreteria se li certifica la scuola o se sono già nella CU NoiPA.' },
     has('sport') && { id: 'sport', label: 'Certificazione dei compensi sportivi', how: 'Da ogni associazione o società.', kind: 'Compenso sportivo' },
     has('health') && { id: 'health', label: 'Fatture e scontrini sanitari', how: 'Con prova del pagamento tracciabile dove serve. Controlla anche il Sistema Tessera Sanitaria.' },
+    has('other') && { id: 'other', label: 'Ricevute delle altre spese detraibili', how: 'Con la prova del pagamento tracciabile.', kind: 'Altra spesa detraibile' },
     { id: 'previous', label: 'Dichiarazione dell\'anno scorso', how: 'Serve per acconti e crediti.', kind: 'Dichiarazione precedente' },
     { id: 'espero', label: 'Comunicazione annuale Espero e ricevute dei versamenti extra', how: 'Area riservata del fondo.', kind: 'Fondo pensione' },
     { id: 'rent', label: 'Contratto di affitto registrato', how: 'Serve solo se il reddito complessivo non supera 30.987,41 €.', kind: 'Contratto di affitto' },

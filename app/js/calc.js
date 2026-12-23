@@ -47,6 +47,30 @@ export function healthDeduction(entries, year) {
   return { total, eligible, excluded: total - eligible, over, deduction: Math.round(over * RULES.health.rate) };
 }
 
+// Altre spese con detrazione (istruzioni 730/2026): tutte richiedono il pagamento tracciabile.
+export const OTHER = {
+  transport: { label: 'Abbonamento al trasporto pubblico', code: 40, rate: 0.19, max: 25000 },
+  life: { label: 'Assicurazione vita o infortuni (rischio morte o invalidità)', code: '36 o 51', rate: 0.19, max: 53000 },
+  vet: { label: 'Spese veterinarie', code: 29, rate: 0.19, max: 55000, over: 12911 },
+  funeral: { label: 'Spese funebri (una voce per ogni decesso)', code: 14, rate: 0.19, each: 155000 },
+  school: { label: 'Donazione a scuole o università', code: 31, rate: 0.19 },
+  sportdon: { label: 'Donazione a società sportive dilettantistiche', code: 21, rate: 0.19, max: 150000 },
+  ets: { label: 'Donazione a ONLUS, APS o enti del terzo settore', code: 71, rate: 0.3, max: 3000000 },
+  odv: { label: 'Donazione a organizzazioni di volontariato', code: 76, rate: 0.35, max: 3000000 },
+  party: { label: 'Donazione a partiti politici', code: 62, rate: 0.26, max: 3000000, min: 3000 },
+};
+
+export function otherDeductions(entries, year) {
+  const list = inYear(entries, year, 'other');
+  const rows = Object.entries(OTHER).map(([id, r]) => {
+    const valid = list.filter((e) => e.category === id && e.traceable && e.amount >= (r.min ?? 0));
+    const total = valid.reduce((t, e) => t + Math.min(e.amount, r.each ?? Infinity), 0);
+    const eligible = Math.min(total, r.max ?? Infinity);
+    return { id, ...r, eligible, deduction: Math.round(Math.max(0, eligible - (r.over ?? 0)) * r.rate) };
+  }).filter((r) => r.eligible > 0);
+  return { rows, deduction: sum(rows, 'deduction'), excluded: sum(list.filter((e) => !e.traceable), 'amount') };
+}
+
 export function sportStatus(entries, year) {
   const total = sum(inYear(entries, year, 'sport'), 'amount');
   const { inps, irpef } = RULES.sport;
@@ -85,10 +109,11 @@ export function irpefEstimate(entries, year, profile = {}) {
   const { gross, work, wedge } = irpefBase(R);
   const health = healthDeduction(entries, year).deduction;
   const rent = rentDeduction({ contract: profile.contract, income: profile.income ?? R, days: profile.days ?? 365, share: profile.share ?? NaN });
-  const net = Math.max(0, gross - work - wedge - health - (rent ?? 0));
+  const other = otherDeductions(entries, year).deduction;
+  const net = Math.max(0, gross - work - wedge - health - other - (rent ?? 0));
   const withheld = Math.max(...pays.map((e) => e.irpefAC || 0)) + sum(known, 'withheld');
   const advances = sum(pays, 'acconto');
-  return { unknown, income: R, gross, work, wedge, health, rent, net, withheld, advances, balance: net - withheld - advances };
+  return { unknown, income: R, gross, work, wedge, health, other, rent, net, withheld, advances, balance: net - withheld - advances };
 }
 
 function irpefBase(R) {

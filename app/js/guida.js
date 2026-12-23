@@ -9,6 +9,7 @@ export function viewGuida({ entries, profile }, year, { h, card, eur }) {
   const health = c.healthDeduction(entries, year);
   const sport = c.sportStatus(entries, year);
   const known = !e.missing;
+  const other = c.otherDeductions(entries, year);
   const open = (title, ...body) => h('details', {}, h('summary', {}, title), ...body);
   const p = (...t) => h('p', {}, ...t);
   const step = (title, ...body) => h('li', {}, h('div', {}, h('strong', {}, title), ...body));
@@ -36,6 +37,7 @@ export function viewGuida({ entries, profile }, year, { h, card, eur }) {
         row('C11-C13', 'addizionale comunale (CU punti 26, 27, 29)'),
         row('F1', 'acconti IRPEF già versati', known ? eur(e.advances) : ''),
         row('E1', 'spese sanitarie, importo pieno', health.eligible ? eur(health.eligible) : ''),
+        other.rows.map((r) => row('E8-E10', `codice ${r.code}: ${r.label.toLowerCase()}`, eur(r.eligible))),
         row('E27', 'previdenza complementare: colonna 1 dalla CU (punto 412); colonna 2 il punto 413 più i bonifici diretti'),
         row('E71', 'affitto, codice 1 per il canone libero: solo se il reddito non supera 30.987,41 €')),
       sport.total > 0 && p(`Compensi sportivi (${eur(sport.total)}): vanno in C1-C3 con codice 8, per intero, anche se esenti fino a 15.000 €.`),
