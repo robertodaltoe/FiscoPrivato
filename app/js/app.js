@@ -215,13 +215,14 @@ function viewDocumenti({ documents }) {
     const files = form.elements.file.files;
     save(async () => {
       for (const file of files) {
+        if (file.name.toLowerCase().endsWith('.xml')) { await storeEstratto(file); continue; }
         await db.put('documents', { id: crypto.randomUUID(), year: state.year, kind: data.get('kind'), name: file.name,
           mime: file.type, bytes: new Uint8Array(await file.arrayBuffer()) });
       }
     }, 'Documenti salvati.');
   } },
     row('Tipo', select('kind', DOC_TYPES.map((t) => [t, t]))),
-    row('File (PDF o foto)', h('input', { type: 'file', name: 'file', accept: 'application/pdf,image/*', multiple: true, required: true })),
+    row('File (PDF, foto o XML dell\'INPS)', h('input', { type: 'file', name: 'file', accept: 'application/pdf,image/*,.xml,text/xml,application/xml', multiple: true, required: true })),
     h('button', {}, `Carica nel ${state.year}`));
   const list = documents.filter((d) => d.year === state.year).sort((a, b) => a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name));
   return [
@@ -235,15 +236,17 @@ function viewDocumenti({ documents }) {
   ];
 }
 
+// Legge l'XML dell'INPS, aggiorna la pensione e archivia il file tra i documenti.
+async function storeEstratto(file) {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const inps = parseEstratto(new TextDecoder().decode(bytes));
+  const current = await db.getProfile();
+  await db.put('profile', { ...current, inps });
+  await db.put('documents', { id: `estratto-inps-${inps.date}`, year: Number(inps.date.slice(0, 4)), kind: 'Estratto INPS', name: file.name, mime: 'text/xml', bytes });
+}
+
 async function importEstratto(file) {
-  if (!file) return;
-  await save(async () => {
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    const inps = parseEstratto(new TextDecoder().decode(bytes));
-    const current = await db.getProfile();
-    await db.put('profile', { ...current, inps });
-    await db.put('documents', { id: `estratto-inps-${inps.date}`, year: Number(inps.date.slice(0, 4)), kind: 'Estratto INPS', name: file.name, mime: 'text/xml', bytes });
-  }, 'Estratto INPS importato.');
+  if (file) await save(() => storeEstratto(file), 'Estratto INPS importato.');
 }
 
 function estrattoCards(inps, months) {
@@ -296,7 +299,7 @@ function viewPensione({ entries, profile }) {
       p.months.map((m, i) => h('tr', {}, h('td', {}, MONTHS[i].slice(0, 3)), h('td', {}, eur(m.base)), h('td', {}, eur(m.credit)), h('td', {}, eur(m.espero)))))),
     card('Estratto conto INPS',
       h('p', {}, 'Sul sito INPS, con SPID o CIE, apri l\'estratto conto contributivo, scaricalo in formato XML e caricalo qui.'),
-      row('File XML', h('input', { type: 'file', accept: '.xml,text/xml', onchange: (ev) => importEstratto(ev.target.files[0]) }))),
+      row('File XML', h('input', { type: 'file', accept: '.xml,text/xml,application/xml', onchange: (ev) => importEstratto(ev.target.files[0]) }))),
     ...estrattoCards(profile.inps, p.months),
     !profile.inps && card('Confronto scritto a mano',
       h('p', {}, `Senza il file, scrivi qui la retribuzione imponibile del ${state.year} che leggi nell'estratto.`),

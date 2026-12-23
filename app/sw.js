@@ -1,5 +1,5 @@
 // Prima la rete (per ricevere gli aggiornamenti), poi la copia salvata quando manca la connessione.
-const CACHE = 'fisco-v11';
+const CACHE = 'fisco-v12';
 const FILES = ['./', 'index.html', 'style.css', 'js/app.js', 'js/calc.js', 'js/store.js', 'js/backup.js', 'js/noipa.js', 'js/andamento.js', 'js/dichiarazione.js', 'js/scadenze.js', 'js/guida.js', 'js/estratto.js', 'vendor/pdf.min.mjs', 'vendor/pdf.worker.min.mjs', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
