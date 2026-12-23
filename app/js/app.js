@@ -233,18 +233,35 @@ function viewDocumenti({ documents }) {
   ];
 }
 
-function viewPensione({ entries }) {
-  const y = c.yearSummary(entries, state.year);
+function viewPensione({ entries, profile }) {
+  const p = c.pension(entries, state.year);
+  const saved = profile.inpsBase?.[state.year];
+  const input = h('input', { inputMode: 'decimal', value: saved != null ? String(saved / 100).replace('.', ',') : '' });
+  const compare = h('button', { onclick: () => {
+    const value = input.value.trim() === '' ? null : c.parseAmount(input.value);
+    if (input.value.trim() !== '' && value == null) return say('Controlla l\'importo: scrivi per esempio 30.000.', true);
+    save(async () => {
+      const current = await db.getProfile();
+      await db.put('profile', { ...current, inpsBase: { ...current.inpsBase, [state.year]: value } });
+    }, 'Salvato.');
+  } }, 'Confronta');
+  const diff = saved == null ? null : saved - p.base;
   return [
-    card(`Contributi ${state.year}`, h('div', { className: 'stats' },
-      stat('Previdenza obbligatoria (quota tua)', eur(y.inps)), stat('Fondo Espero (quota tua)', eur(y.espero)))),
+    card(`Pensione ${state.year}`, h('div', { className: 'stats' },
+      stat('Accreditato nel conto pensione (stima)', eur(p.credit)),
+      stat('Imponibile previdenziale', eur(p.base)),
+      stat('Versato da te a Espero', eur(p.espero))),
+      h('p', { className: 'note' }, 'L\'accredito è il 33% dell\'imponibile: una parte la trattengono a te (8,8%), il resto è a carico dello Stato. Non è l\'importo della futura pensione.'),
+      p.withoutBase > 0 && h('p', { className: 'warn' }, `${p.withoutBase} cedolini inseriti a mano non hanno l'imponibile previdenziale: il totale è incompleto.`)),
     card('Mese per mese', h('table', {},
-      h('tr', {}, h('th', {}, 'Mese'), h('th', {}, 'Obbligatoria'), h('th', {}, 'Espero')),
-      MONTHS.map((name, i) => {
-        const m = c.monthlySummary(entries, state.year, i + 1);
-        return h('tr', {}, h('td', {}, name), h('td', {}, eur(m.inps)), h('td', {}, eur(m.espero)));
-      }))),
-    card('Controllo', h('p', {}, 'Confronta questi importi con l\'estratto conto contributivo sul sito INPS (accesso con SPID) e con la comunicazione annuale di Espero. Qui c\'è solo la quota trattenuta a te, non quella a carico dello Stato.')),
+      h('tr', {}, h('th', {}, 'Mese'), h('th', {}, 'Imponibile'), h('th', {}, 'Accredito'), h('th', {}, 'Espero')),
+      p.months.map((m, i) => h('tr', {}, h('td', {}, MONTHS[i].slice(0, 3)), h('td', {}, eur(m.base)), h('td', {}, eur(m.credit)), h('td', {}, eur(m.espero)))))),
+    card('Confronto con l\'estratto INPS',
+      h('p', {}, `Sul sito INPS, con SPID o CIE, apri l'estratto conto contributivo e scrivi qui la retribuzione imponibile del ${state.year}. Di solito compare dopo alcuni mesi.`),
+      row('Imponibile nell\'estratto', input), compare,
+      diff != null && h('p', { className: Math.abs(diff) > p.base * 0.01 ? 'warn' : '' },
+        Math.abs(diff) > p.base * 0.01 ? `Differenza di ${eur(Math.abs(diff))} (${diff > 0 ? 'in più' : 'in meno'} nell'INPS): controlla che ci siano tutti i cedolini.` : 'I due dati coincidono, a meno di piccole differenze.'),
+      h('p', { className: 'note' }, 'Controlla anche che risultino i periodi di supplenza prima del ruolo e gli altri lavori: se mancano, si possono segnalare all\'INPS.')),
   ];
 }
 
@@ -301,7 +318,7 @@ function viewProfilo({ profile }) {
 
 // Cedolini importati con una versione precedente: rilegge dal PDF salvato i campi nuovi.
 async function upgradePayslips({ entries, documents }) {
-  for (const e of entries.filter((x) => x.id.startsWith('noipa-') && (x.stip === undefined || x.accCom === undefined || x.impAP === undefined || x.agev === undefined))) {
+  for (const e of entries.filter((x) => x.id.startsWith('noipa-') && (x.stip === undefined || x.accCom === undefined || x.impAP === undefined || x.agev === undefined || x.baseInps === undefined))) {
     const doc = documents.find((d) => d.id === e.id);
     if (!doc) continue;
     try {

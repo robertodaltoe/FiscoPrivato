@@ -158,3 +158,17 @@ export function includedRoom(entries, year) {
   const used = sum(inYear(entries, year, 'school').filter((e) => e.included), 'taxable');
   return Math.max(0, Math.max(...pays.map((e) => e.impAC || 0)) - explained - used);
 }
+
+// Sistema contributivo: ogni anno si accredita il 33% dell'imponibile previdenziale (L. 335/1995).
+export function pension(entries, year) {
+  const baseOf = (e) => (e.type === 'payslip' ? e.baseInps || 0 : e.type === 'school' && e.inps ? e.taxable + e.inps : 0);
+  const list = inYear(entries, year);
+  const months = Array.from({ length: 12 }, (_, i) => {
+    const of = list.filter((e) => Number(e.date.slice(5, 7)) === i + 1);
+    const base = of.reduce((t, e) => t + baseOf(e), 0);
+    return { base, credit: Math.round(base * 0.33), espero: sum(of.filter((e) => e.type === 'payslip'), 'espero') };
+  });
+  const base = sum(months, 'base');
+  return { months, base, credit: Math.round(base * 0.33), espero: sum(months, 'espero'),
+    withoutBase: list.filter((e) => e.type === 'payslip' && e.inps && e.baseInps === undefined).length };
+}

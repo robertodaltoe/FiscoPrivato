@@ -29,6 +29,7 @@ export function parseNoipa(text) {
   const one = (label) => { const m = find(`${label}\\s+${AMT}`); return m ? parseAmount(m[1]) : 0; };
   const lines = (re) => text.split('\n').filter((l) => re.test(l))
     .reduce((t, l) => t + (parseAmount(new RegExp(`${AMT}\\s*$`).exec(l)?.[1]) ?? 0), 0);
+  const lines2 = (re) => [...text.matchAll(re)].reduce((t, m) => t + parseAmount(m[1]), 0);
   const [withheld, earned] = [parseAmount(totals[1]), parseAmount(totals[2])];
   if (earned - withheld !== parseAmount(net[1])) throw new Error('I totali del cedolino non tornano: inseriscilo a mano.');
 
@@ -41,7 +42,7 @@ export function parseNoipa(text) {
     note: `NoiPA, ${rata?.[1].replace(/\s+/g, ' ') ?? ''}`.trim(),
     gross: earned - rimb730, net: parseAmount(net[1]),
     irpef: one('Totale ritenute fiscali al netto delle detrazioni'),
-    addiz: lines(/800\/\w+.*ADDIZ/), accCom: lines(/800\/\w+.*ADDIZIONALE COMUNALE - ACCONTO/), inps: one('Totale ritenute previdenziali'),
+    addiz: lines(/800\/\w+.*ADDIZ/), accCom: lines(/800\/\w+.*ADDIZIONALE COMUNALE - ACCONTO/), inps: one('Totale ritenute previdenziali'), baseInps: lines2(new RegExp(`INPDAP\\s+${AMT}\\s+8,800`, 'g')),
     espero: lines(/800\/\w+.*ESPERO/), acconto: lines(/MOD\.\s?730 - .*ACCONTO IRPEF/), rimb730,
     stip: one('(?:^|\\s)Stipendio'), altri: one('(?:^|\\s)Altri\\s+assegni'),
     impAC: ac ? parseAmount(ac[1]) : 0, impAP: one('Imponibile\\s+AP:'),
