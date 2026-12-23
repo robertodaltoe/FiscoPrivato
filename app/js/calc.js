@@ -30,7 +30,7 @@ function summarize(entries) {
     gross: sum(pay, 'gross'),
     expenses: sum(entries.filter((e) => e.type === 'health'), 'amount'),
     tax: sum(pay, 'irpef') + sum(pay, 'addiz') + sum(school, 'withheld'),
-    inps: sum(pay, 'inps'),
+    inps: sum(pay, 'inps') + sum(school, 'inps'),
     espero: sum(pay, 'espero'),
   };
 }

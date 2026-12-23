@@ -8,7 +8,7 @@ const DOC_TYPES = ['Cedolino', 'Certificazione Unica', 'Compenso sportivo', 'Spe
 const FIELDS = {
   payslip: { label: 'Cedolino', amounts: { gross: 'Lordo', net: 'Netto pagato', irpef: 'IRPEF trattenuta', addiz: 'Addizionali trattenute', inps: 'Contributi previdenziali (quota tua)', espero: 'Contributo Espero (quota tua)' } },
   sport: { label: 'Compenso sportivo', amounts: { amount: 'Importo ricevuto' } },
-  school: { label: 'Compenso dalla scuola (progetti)', amounts: { amount: 'Netto ricevuto con bonifico', taxable: 'Imponibile fiscale (se lo sai)', withheld: 'IRPEF trattenuta (se la sai)' } },
+  school: { label: 'Compenso dalla scuola (progetti)', amounts: { amount: 'Netto ricevuto con bonifico', taxable: 'Imponibile fiscale (se lo sai)', withheld: 'IRPEF trattenuta (se la sai)', inps: 'Contributi previdenziali trattenuti (se li sai)' } },
   refund: { label: 'Rimborso spese dalla scuola', amounts: { amount: 'Importo rimborsato' } },
   health: { label: 'Spesa sanitaria', amounts: { amount: 'Importo' } },
 };

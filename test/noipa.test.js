@@ -51,7 +51,7 @@ test('affitto dal reddito dei cedolini; serve dicembre', () => {
 });
 
 test('compensi dalla scuola: sommati solo se non già nei cedolini; rimborsi mai tassati', () => {
-  const school = (o) => ({ type: 'school', date: '2026-12-22', amount: 50000, taxable: 100000, withheld: 23000, included: false, ...o });
+  const school = (o) => ({ type: 'school', date: '2026-12-22', amount: 50000, taxable: 100000, withheld: 23000, inps: 9000, included: false, ...o });
   const base = irpefEstimate([pay()], 2026, {});
   const plus = irpefEstimate([pay(), school()], 2026, {});
   assert.equal(plus.income, base.income + 100000);
@@ -63,4 +63,5 @@ test('compensi dalla scuola: sommati solo se non già nei cedolini; rimborsi mai
   const y = yearSummary([school(), { type: 'refund', date: '2026-12-01', amount: 9000 }], 2026);
   assert.equal(y.income, 59000);
   assert.equal(y.tax, 23000);
+  assert.equal(y.inps, 9000);
 });
