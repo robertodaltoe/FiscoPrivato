@@ -44,9 +44,28 @@ export function parseNoipa(text) {
     addiz: lines(/800\/\w+.*ADDIZ/), accCom: lines(/800\/\w+.*ADDIZIONALE COMUNALE - ACCONTO/), inps: one('Totale ritenute previdenziali'),
     espero: lines(/800\/\w+.*ESPERO/), acconto: lines(/MOD\.\s?730 - .*ACCONTO IRPEF/), rimb730,
     stip: one('(?:^|\\s)Stipendio'), altri: one('(?:^|\\s)Altri\\s+assegni'),
-    impAC: ac ? parseAmount(ac[1]) : 0, irpefAC: ac ? parseAmount(ac[2]) : 0,
+    impAC: ac ? parseAmount(ac[1]) : 0, impAP: one('Imponibile\\s+AP:'),
+    agev: one('IRPEF\\s+ad\\s+aliquota\\s+agevolata'), irpefAC: ac ? parseAmount(ac[2]) : 0,
   };
 }
+
+// Cedolino dei compensi pagati dalla scuola (importi con il punto decimale).
+function parseSchool(text) {
+  const num = '(\\d+\\.\\d{2})';
+  const row = (label) => new RegExp(`${label}\\s+${num}\\s+\\d+\\.\\d{2}\\s+${num}`).exec(text)?.slice(1).map(parseAmount);
+  const head = /^\s*(20\d\d)\s+(0[1-9]|1[0-2])\s+(.*)$/m.exec(text);
+  const [inpdap, credit, irpef] = [row('INPDAP'), row('Fondo\\s+credito'), row('IRPEF\\s+anno\\s+corrente')];
+  if (!head || !inpdap || !irpef) throw new Error('Il file non sembra un cedolino NoiPA o della scuola.');
+  const inps = inpdap[1] + (credit?.[1] ?? 0);
+  const [taxable, withheld] = irpef;
+  const amount = inpdap[0] - inps - withheld;
+  if (inpdap[0] - inps !== taxable || !text.includes((amount / 100).toFixed(2)))
+    throw new Error('I totali del cedolino non tornano: inseriscilo a mano.');
+  return { id: `scuola-${head[1]}-${head[2]}-${taxable}-${amount}`, type: 'school', date: `${head[1]}-${head[2]}-28`,
+    note: head[3].trim().replace(/\s+/g, ' '), amount, taxable, withheld, inps, included: false };
+}
+
+export const parsePayslip = (text) => (/ID\s+CEDOLINO/.test(text) ? parseNoipa(text) : parseSchool(text));
 
 export async function readPdfText(bytes) {
   const pdfjs = await import('../vendor/pdf.min.mjs');

@@ -149,3 +149,12 @@ export function addizionali(income, { region, comRate, comExempt } = {}, advance
   const total = regional == null || municipal == null ? null : regional + balance + advance;
   return { regional, municipal, balance, advance, total };
 }
+
+// Imponibile presente nei progressivi NoiPA ma non nei suoi cedolini: compensi comunicati dalla scuola.
+export function includedRoom(entries, year) {
+  const pays = inYear(entries, year, 'payslip').filter((e) => e.id?.startsWith('noipa-'));
+  if (!pays.length) return 0;
+  const explained = pays.reduce((t, e) => t + e.gross - e.inps - e.espero - (e.agev || 0), 0) - Math.max(...pays.map((e) => e.impAP || 0));
+  const used = sum(inYear(entries, year, 'school').filter((e) => e.included), 'taxable');
+  return Math.max(0, Math.max(...pays.map((e) => e.impAC || 0)) - explained - used);
+}

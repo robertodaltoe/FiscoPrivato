@@ -2,7 +2,7 @@ import * as c from './calc.js';
 import * as db from './store.js';
 import { viewAndamento } from './andamento.js';
 import { viewDichiarazione } from './dichiarazione.js';
-import { parseNoipa, readPdfText } from './noipa.js';
+import { parseNoipa, parsePayslip, readPdfText } from './noipa.js';
 import { exportBackup, importBackup } from './backup.js';
 
 const MONTHS = ['Gennaio', 'Febbraio', 'Marzo', 'Aprile', 'Maggio', 'Giugno', 'Luglio', 'Agosto', 'Settembre', 'Ottobre', 'Novembre', 'Dicembre'];
@@ -146,9 +146,9 @@ function viewVoci({ entries }) {
   const list = entries.filter((e) => e.date.startsWith(`${state.year}-`)).sort((a, b) => b.date.localeCompare(a.date));
   const slips = h('input', { type: 'file', accept: 'application/pdf', multiple: true });
   const preview = h('div');
-  slips.addEventListener('change', () => readSlips([...slips.files], preview));
+  slips.addEventListener('change', () => readSlips([...slips.files], preview, entries));
   return [
-    card('Importa cedolini NoiPA', row('Scegli uno o più PDF', slips), preview),
+    card('Importa cedolini (NoiPA e scuola)', row('Scegli uno o più PDF', slips), preview),
     card('Nuova voce', form),
     card(`Voci ${state.year}`, list.length ? h('ul', { className: 'list' }, list.map((e) => h('li', {},
       h('div', {}, h('strong', {}, `${dateIt(e.date)} · ${FIELDS[e.type].label}`), h('br'),
@@ -158,31 +158,52 @@ function viewVoci({ entries }) {
   ];
 }
 
-async function readSlips(files, preview) {
+async function readSlips(files, preview, saved) {
   say('Leggo i cedolini…');
   const good = [], bad = [];
   for (const file of files) {
     try {
       const bytes = new Uint8Array(await file.arrayBuffer());
-      good.push({ file, bytes, entry: parseNoipa(await readPdfText(bytes)) });
+      good.push({ file, bytes, entry: parsePayslip(await readPdfText(bytes)) });
     } catch (e) { bad.push(`${file.name}: ${e.message}`); }
   }
   say('');
   good.sort((a, b) => a.entry.date.localeCompare(b.entry.date));
+  markIncluded(good.map((g) => g.entry), saved);
+  const describe = (e) => (e.type === 'school'
+    ? `Netto ${eur(e.amount)} · imponibile ${eur(e.taxable)} · IRPEF ${eur(e.withheld)} · contributi ${eur(e.inps)}`
+    : `Netto ${eur(e.net)} · lordo ${eur(e.gross)} · IRPEF ${eur(e.irpef)} · addizionali ${eur(e.addiz)} · contributi ${eur(e.inps)} · Espero ${eur(e.espero)}`
+      + (e.acconto ? ` · acconto 730 ${eur(e.acconto)}` : '') + (e.rimb730 ? ` · rimborso 730 ${eur(e.rimb730)}` : ''));
+  const twin = (e) => e.type === 'school' && saved.some((x) => x.type === 'school' && !x.id.startsWith('scuola-') && x.amount === e.amount);
   preview.replaceChildren(
     ...bad.map((t) => h('p', { className: 'warn' }, t)),
     good.length ? h('div', {},
-      h('p', {}, `Controlla i numeri sul cedolino, poi conferma. Letti: ${good.length}.`),
+      h('p', {}, `Controlla i numeri, poi conferma. Letti: ${good.length}.`),
       h('ul', { className: 'list' }, good.map(({ entry: e }) => h('li', {}, h('div', {},
-        h('strong', {}, `${dateIt(e.date)} · ${e.note}`), h('br'),
-        `Netto ${eur(e.net)} · lordo ${eur(e.gross)} · IRPEF ${eur(e.irpef)} · addizionali ${eur(e.addiz)} · contributi ${eur(e.inps)} · Espero ${eur(e.espero)}`,
-        e.acconto ? ` · acconto 730 ${eur(e.acconto)}` : '', e.rimb730 ? ` · rimborso 730 ${eur(e.rimb730)}` : '')))),
+        h('strong', {}, `${dateIt(e.date)} · ${e.note}`), h('br'), describe(e),
+        e.type === 'school' && h('label', { className: 'check' },
+          h('input', { type: 'checkbox', checked: e.included, onchange: (ev) => { e.included = ev.target.checked; } }),
+          ' Già compreso nei totali NoiPA'),
+        twin(e) && h('p', { className: 'warn' }, 'Hai già inserito a mano un compenso con lo stesso netto: eliminalo da "Voci" per non contarlo due volte.'))))),
       h('button', { onclick: () => save(async () => {
         for (const { file, bytes, entry } of good) {
           await db.put('entries', entry);
           await db.put('documents', { id: entry.id, year: Number(entry.date.slice(0, 4)), kind: 'Cedolino', name: file.name, mime: 'application/pdf', bytes });
         }
       }, `Cedolini salvati: ${good.length}.`) }, 'Conferma e salva')) : h('span'));
+}
+
+// Un compenso della scuola è "già compreso" se i progressivi NoiPA lo contengono.
+function markIncluded(batch, saved) {
+  const ids = new Set(batch.map((e) => e.id));
+  const known = [...saved.filter((e) => !ids.has(e.id)), ...batch.filter((e) => e.type === 'payslip')];
+  const room = new Map();
+  for (const e of batch.filter((x) => x.type === 'school')) {
+    const year = Number(e.date.slice(0, 4));
+    if (!room.has(year)) room.set(year, c.includedRoom(known, year));
+    e.included = e.taxable <= room.get(year) + 2;
+    if (e.included) room.set(year, room.get(year) - e.taxable);
+  }
 }
 
 function viewDocumenti({ documents }) {
@@ -280,7 +301,7 @@ function viewProfilo({ profile }) {
 
 // Cedolini importati con una versione precedente: rilegge dal PDF salvato i campi nuovi.
 async function upgradePayslips({ entries, documents }) {
-  for (const e of entries.filter((x) => x.id.startsWith('noipa-') && (x.stip === undefined || x.accCom === undefined))) {
+  for (const e of entries.filter((x) => x.id.startsWith('noipa-') && (x.stip === undefined || x.accCom === undefined || x.impAP === undefined || x.agev === undefined))) {
     const doc = documents.find((d) => d.id === e.id);
     if (!doc) continue;
     try {
