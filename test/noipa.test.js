@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseNoipa, itemsToText } from '../app/js/noipa.js';
-import { irpefEstimate } from '../app/js/calc.js';
+import { irpefEstimate, yearSummary } from '../app/js/calc.js';
 
 // Cedolino inventato.
 const slip = `RATA: Agosto 2026   ID CEDOLINO: ABC123
@@ -48,4 +48,19 @@ test('affitto dal reddito dei cedolini; serve dicembre', () => {
   assert.equal(irpefEstimate([pay({ impAC: 3200000 })], 2026, profile).rent, 0);
   assert.match(irpefEstimate([pay({ date: '2026-11-23' })], 2026, {}).missing, /dicembre/);
   assert.match(irpefEstimate([pay()], 2027, {}).missing, /2026/);
+});
+
+test('compensi dalla scuola: sommati solo se non già nei cedolini; rimborsi mai tassati', () => {
+  const school = (o) => ({ type: 'school', date: '2026-12-22', amount: 50000, taxable: 100000, withheld: 23000, included: false, ...o });
+  const base = irpefEstimate([pay()], 2026, {});
+  const plus = irpefEstimate([pay(), school()], 2026, {});
+  assert.equal(plus.income, base.income + 100000);
+  assert.equal(plus.withheld, base.withheld + 23000);
+  assert.equal(irpefEstimate([pay(), school({ included: true })], 2026, {}).balance, base.balance);
+  const unknown = irpefEstimate([pay(), school({ taxable: 0, withheld: 0 }), { type: 'refund', date: '2026-12-01', amount: 9000 }], 2026, {});
+  assert.equal(unknown.balance, base.balance);
+  assert.equal(unknown.unknown, 50000);
+  const y = yearSummary([school(), { type: 'refund', date: '2026-12-01', amount: 9000 }], 2026);
+  assert.equal(y.income, 59000);
+  assert.equal(y.tax, 23000);
 });

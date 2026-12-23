@@ -24,11 +24,12 @@ const sum = (list, key) => list.reduce((t, e) => t + (e[key] || 0), 0);
 
 function summarize(entries) {
   const pay = entries.filter((e) => e.type === 'payslip');
+  const school = entries.filter((e) => e.type === 'school');
   return {
-    income: sum(pay, 'net') + sum(entries.filter((e) => e.type === 'sport'), 'amount'),
+    income: sum(pay, 'net') + sum(entries.filter((e) => ['sport', 'school', 'refund'].includes(e.type)), 'amount'),
     gross: sum(pay, 'gross'),
     expenses: sum(entries.filter((e) => e.type === 'health'), 'amount'),
-    tax: sum(pay, 'irpef') + sum(pay, 'addiz'),
+    tax: sum(pay, 'irpef') + sum(pay, 'addiz') + sum(school, 'withheld'),
     inps: sum(pay, 'inps'),
     espero: sum(pay, 'espero'),
   };
@@ -75,7 +76,11 @@ export function irpefEstimate(entries, year, profile = {}) {
   const pays = inYear(entries, year, 'payslip');
   if (!pays.some((e) => e.impAC && e.date.slice(5, 7) === '12'))
     return { missing: 'Serve il cedolino NoiPA di dicembre: la stima usa i totali dell\'intero anno.' };
-  const R = Math.max(...pays.map((e) => e.impAC || 0));
+  // Compensi pagati dalla scuola e non ancora nei progressivi NoiPA.
+  const outside = inYear(entries, year, 'school').filter((e) => !e.included);
+  const known = outside.filter((e) => e.taxable);
+  const unknown = sum(outside.filter((e) => !e.taxable), 'amount');
+  const R = Math.max(...pays.map((e) => e.impAC || 0)) + sum(known, 'taxable');
   if (R <= 2000000) return { missing: 'Con un reddito fino a 20.000 € valgono regole che l\'app non calcola ancora.' };
   const part = (a, b) => Math.trunc((a / b) * 10000) / 10000;
   const gross = Math.round(Math.min(R, 2800000) * 0.23 + Math.max(0, Math.min(R, 5000000) - 2800000) * 0.33 + Math.max(0, R - 5000000) * 0.43);
@@ -86,7 +91,7 @@ export function irpefEstimate(entries, year, profile = {}) {
   const health = healthDeduction(entries, year).deduction;
   const rent = rentDeduction({ contract: profile.contract, income: profile.income ?? R, days: profile.days ?? 365, share: profile.share ?? NaN });
   const net = Math.max(0, gross - work - wedge - health - (rent ?? 0));
-  const withheld = Math.max(...pays.map((e) => e.irpefAC || 0));
+  const withheld = Math.max(...pays.map((e) => e.irpefAC || 0)) + sum(known, 'withheld');
   const advances = sum(pays, 'acconto');
-  return { income: R, gross, work, wedge, health, rent, net, withheld, advances, balance: net - withheld - advances };
+  return { unknown, income: R, gross, work, wedge, health, rent, net, withheld, advances, balance: net - withheld - advances };
 }

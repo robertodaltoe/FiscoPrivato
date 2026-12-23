@@ -8,6 +8,8 @@ const DOC_TYPES = ['Cedolino', 'Certificazione Unica', 'Compenso sportivo', 'Spe
 const FIELDS = {
   payslip: { label: 'Cedolino', amounts: { gross: 'Lordo', net: 'Netto pagato', irpef: 'IRPEF trattenuta', addiz: 'Addizionali trattenute', inps: 'Contributi previdenziali (quota tua)', espero: 'Contributo Espero (quota tua)' } },
   sport: { label: 'Compenso sportivo', amounts: { amount: 'Importo ricevuto' } },
+  school: { label: 'Compenso dalla scuola (progetti)', amounts: { amount: 'Netto ricevuto con bonifico', taxable: 'Imponibile fiscale (se lo sai)', withheld: 'IRPEF trattenuta (se la sai)' } },
+  refund: { label: 'Rimborso spese dalla scuola', amounts: { amount: 'Importo rimborsato' } },
   health: { label: 'Spesa sanitaria', amounts: { amount: 'Importo' } },
 };
 
@@ -91,9 +93,9 @@ function saldoCard(entries, profile) {
   if (r.missing) return card('Saldo IRPEF di fine anno', h('p', {}, r.missing));
   const line = (label, value) => h('tr', {}, h('td', {}, label), h('td', {}, value));
   return card('Saldo IRPEF di fine anno (stima)',
-    h('div', { className: 'stats' }, stat(r.balance > 0 ? 'A debito' : 'A credito', eur(Math.abs(r.balance)))),
+    h('div', { className: 'stats' }, stat((r.balance > 0 ? 'A debito' : 'A credito') + (r.unknown ? ' (incompleta)' : ''), eur(Math.abs(r.balance)))),
     h('table', {},
-      line('Reddito da cedolini', eur(r.income)),
+      line('Reddito tassabile', eur(r.income)),
       line('IRPEF lorda', eur(r.gross)),
       line('Detrazione lavoro dipendente', `- ${eur(r.work)}`),
       line('Ulteriore detrazione', `- ${eur(r.wedge)}`),
@@ -102,7 +104,8 @@ function saldoCard(entries, profile) {
       line('IRPEF dovuta', eur(r.net)),
       line('Già trattenuta in busta', `- ${eur(r.withheld)}`),
       line('Acconti 730 trattenuti', `- ${eur(r.advances)}`)),
-    h('p', { className: 'note' }, 'Vale se non hai altri redditi tassati oltre ai cedolini. Non comprende addizionali e arretrati di anni precedenti. NoiPA può trattenere parte della differenza con il conguaglio di inizio anno: in quel caso aggiorna caricando quel cedolino, e il dato definitivo resta la Certificazione Unica.'));
+    r.unknown > 0 && h('p', { className: 'warn' }, `Stima incompleta: mancano ${eur(r.unknown)} netti di compensi dalla scuola senza imponibile. Il credito può ridursi o diventare un debito: chiedi il prospetto alla segreteria.`),
+    h('p', { className: 'note' }, 'Vale se non hai altri redditi tassati oltre a quelli registrati. Non comprende addizionali e arretrati di anni precedenti. NoiPA può trattenere parte della differenza con il conguaglio di inizio anno: in quel caso aggiorna caricando quel cedolino, e il dato definitivo resta la Certificazione Unica.'));
 }
 
 function viewVoci({ entries }) {
@@ -115,10 +118,11 @@ function viewVoci({ entries }) {
     const entry = { id: crypto.randomUUID(), type: state.entryType, date: data.get('date'), note: data.get('note') };
     for (const [key, label] of Object.entries(f.amounts)) {
       const text = data.get(key).trim();
-      const value = text === '' && state.entryType === 'payslip' && !['gross', 'net'].includes(key) ? 0 : c.parseAmount(text);
+      const value = text === '' && !['gross', 'net', 'amount'].includes(key) ? 0 : c.parseAmount(text);
       if (value == null) return say(`Controlla il campo "${label}": scrivi un importo come 1.234,56.`, true);
       entry[key] = value;
     }
+    if (state.entryType === 'school') entry.included = data.has('included');
     if (state.entryType === 'health') { entry.traceable = data.has('traceable'); entry.exempt = data.has('exempt'); }
     save(() => db.put('entries', entry), 'Voce salvata.');
   } },
@@ -129,6 +133,11 @@ function viewVoci({ entries }) {
       h('label', { className: 'check' }, h('input', { type: 'checkbox', name: 'traceable', checked: true }), ' Pagata con carta, bancomat o bonifico'),
       h('label', { className: 'check' }, h('input', { type: 'checkbox', name: 'exempt' }), ' Farmaco, dispositivo medico o struttura pubblica/accreditata'),
     ],
+    state.entryType === 'school' && [
+      h('label', { className: 'check' }, h('input', { type: 'checkbox', name: 'included' }), ' Già compreso nei totali di un cedolino NoiPA'),
+      h('p', { className: 'note' }, 'Imponibile e IRPEF sono nel prospetto della scuola. Senza imponibile il compenso entra nelle entrate ma non nel saldo.'),
+    ],
+    state.entryType === 'refund' && h('p', { className: 'note' }, 'Solo rimborsi di spese documentate: non sono reddito e non entrano nel saldo.'),
     row('Nota', h('input', { name: 'note' })),
     h('button', {}, 'Salva'));
 
