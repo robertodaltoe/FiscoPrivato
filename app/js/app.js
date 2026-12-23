@@ -3,6 +3,7 @@ import * as db from './store.js';
 import { viewAndamento } from './andamento.js';
 import { viewDichiarazione } from './dichiarazione.js';
 import { viewGuida } from './guida.js';
+import { parseEstratto, summarizeEstratto, baseUntil } from './estratto.js';
 import { parseNoipa, parsePayslip, readPdfText } from './noipa.js';
 import { exportBackup, importBackup } from './backup.js';
 
@@ -234,6 +235,42 @@ function viewDocumenti({ documents }) {
   ];
 }
 
+async function importEstratto(file) {
+  if (!file) return;
+  await save(async () => {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const inps = parseEstratto(new TextDecoder().decode(bytes));
+    const current = await db.getProfile();
+    await db.put('profile', { ...current, inps });
+    await db.put('documents', { id: `estratto-inps-${inps.date}`, year: Number(inps.date.slice(0, 4)), kind: 'Estratto INPS', name: file.name, mime: 'text/xml', bytes });
+  }, 'Estratto INPS importato.');
+}
+
+function estrattoCards(inps, months) {
+  if (!inps) return [];
+  const s = summarizeEstratto(inps);
+  const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+  const service = [count(Math.floor(s.serviceDays / 360), 'anno', 'anni'), count(Math.floor((s.serviceDays % 360) / 30), 'mese', 'mesi'), count(s.serviceDays % 30, 'giorno', 'giorni')].join(', ');
+  const check = baseUntil(inps, state.year, months);
+  const gap = check && check.inps - check.base;
+  return [
+    card(`Estratto INPS del ${dateIt(inps.date)}`, h('div', { className: 'stats' },
+      stat('Servizio nella scuola', service),
+      stat('Accreditato dalla scuola, senza rivalutazione (stima)', eur(s.publicCredit)),
+      stat(`Montante Gestione Separata${inps.separataYear ? ` al ${inps.separataYear}` : ''}`, eur(inps.separata))),
+      (inps.separata > 0 || inps.private.length > 0) && h('p', { className: 'note' }, 'Hai contributi in più gestioni. Per sommarli alla pensione esiste il cumulo, gratuito: non serve fare nulla ora.'),
+      s.notes > 0 && h('p', { className: 'warn' }, `${s.notes} periodi della scuola hanno una nota dell'INPS (di solito contratti sovrapposti). Falli controllare a un patronato.`)),
+    card('Retribuzioni della scuola per anno', h('table', {},
+      h('tr', {}, h('th', {}, 'Anno'), h('th', {}, 'Imponibile'), h('th', {}, 'Accredito 33%')),
+      s.years.map(([y, pay]) => h('tr', {}, h('td', {}, String(y)), h('td', {}, eur(pay)), h('td', {}, eur(Math.round(pay * 0.33))))))),
+    check && card(`Controllo ${state.year}`,
+      h('p', {}, `Fino a ${MONTHS[check.month - 1].toLowerCase()}: nell'estratto ${eur(check.inps)}, nei tuoi cedolini ${eur(check.base)}.`),
+      h('p', { className: Math.abs(gap) > check.inps * 0.01 ? 'warn' : '' }, Math.abs(gap) > check.inps * 0.01
+        ? `Differenza di ${eur(Math.abs(gap))}. Può dipendere da pagamenti registrati in un mese diverso o da cedolini mancanti.`
+        : 'I due dati coincidono, a meno di piccole differenze.')),
+  ];
+}
+
 function viewPensione({ entries, profile }) {
   const p = c.pension(entries, state.year);
   const saved = profile.inpsBase?.[state.year];
@@ -257,13 +294,17 @@ function viewPensione({ entries, profile }) {
     card('Mese per mese', h('table', {},
       h('tr', {}, h('th', {}, 'Mese'), h('th', {}, 'Imponibile'), h('th', {}, 'Accredito'), h('th', {}, 'Espero')),
       p.months.map((m, i) => h('tr', {}, h('td', {}, MONTHS[i].slice(0, 3)), h('td', {}, eur(m.base)), h('td', {}, eur(m.credit)), h('td', {}, eur(m.espero)))))),
-    card('Confronto con l\'estratto INPS',
-      h('p', {}, `Sul sito INPS, con SPID o CIE, apri l'estratto conto contributivo e scrivi qui la retribuzione imponibile del ${state.year}. Di solito compare dopo alcuni mesi.`),
+    card('Estratto conto INPS',
+      h('p', {}, 'Sul sito INPS, con SPID o CIE, apri l\'estratto conto contributivo, scaricalo in formato XML e caricalo qui.'),
+      row('File XML', h('input', { type: 'file', accept: '.xml,text/xml', onchange: (ev) => importEstratto(ev.target.files[0]) }))),
+    ...estrattoCards(profile.inps, p.months),
+    !profile.inps && card('Confronto scritto a mano',
+      h('p', {}, `Senza il file, scrivi qui la retribuzione imponibile del ${state.year} che leggi nell'estratto.`),
       row('Imponibile nell\'estratto', input), compare,
       diff != null && h('p', { className: Math.abs(diff) > p.base * 0.01 ? 'warn' : '' },
         Math.abs(diff) > p.base * 0.01 ? `Differenza di ${eur(Math.abs(diff))} (${diff > 0 ? 'in più' : 'in meno'} nell'INPS): controlla che ci siano tutti i cedolini.` : 'I due dati coincidono, a meno di piccole differenze.'),
       h('p', { className: 'note' }, 'Controlla anche che risultino i periodi di supplenza prima del ruolo e gli altri lavori: se mancano, si possono segnalare all\'INPS.')),
-  ];
+  ].filter(Boolean);
 }
 
 function viewProfilo({ profile }) {
