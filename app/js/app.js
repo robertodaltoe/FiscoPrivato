@@ -1,0 +1,220 @@
+import * as c from './calc.js';
+import * as db from './store.js';
+import { exportBackup, importBackup } from './backup.js';
+
+const MONTHS = ['Gennaio', 'Febbraio', 'Marzo', 'Aprile', 'Maggio', 'Giugno', 'Luglio', 'Agosto', 'Settembre', 'Ottobre', 'Novembre', 'Dicembre'];
+const DOC_TYPES = ['Cedolino', 'Certificazione Unica', 'Compenso sportivo', 'Spesa sanitaria', 'Contratto di affitto', 'Fondo pensione', 'Estratto INPS', 'Altro'];
+const FIELDS = {
+  payslip: { label: 'Cedolino', amounts: { gross: 'Lordo', net: 'Netto pagato', irpef: 'IRPEF trattenuta', addiz: 'Addizionali trattenute', inps: 'Contributi previdenziali (quota tua)', espero: 'Contributo Espero (quota tua)' } },
+  sport: { label: 'Compenso sportivo', amounts: { amount: 'Importo ricevuto' } },
+  health: { label: 'Spesa sanitaria', amounts: { amount: 'Importo' } },
+};
+
+const today = new Date();
+const state = { tab: 'mese', year: 2026, month: today.getFullYear() === 2026 ? today.getMonth() + 1 : 12, entryType: 'payslip' };
+
+// Tutto il testo passa da textContent: niente HTML costruito con i dati.
+function h(tag, props = {}, ...children) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k in el) el[k] = v;
+    else el.setAttribute(k, v);
+  }
+  el.append(...children.flat().filter((x) => x != null && x !== false));
+  return el;
+}
+const say = (text, bad = false) => { const m = document.getElementById('msg'); m.textContent = text; m.className = bad ? 'bad' : ''; };
+const eur = c.formatEuro;
+const card = (title, ...body) => h('section', {}, h('h2', {}, title), ...body);
+const stat = (label, value) => h('div', { className: 'stat' }, h('span', {}, label), h('strong', {}, value));
+const row = (label, control) => h('label', { className: 'row' }, h('span', {}, label), control);
+const select = (name, options, value) => h('select', { name },
+  options.map(([v, t]) => h('option', { value: v, selected: String(v) === String(value) }, t)));
+const dateIt = (d) => d.split('-').reverse().join('/');
+const download = (blob, name) => {
+  const a = h('a', { href: URL.createObjectURL(blob), download: name });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+};
+
+async function save(action, ok) {
+  try { await action(); await render(); say(ok); } catch (e) { say(e.message || 'Operazione non riuscita.', true); }
+}
+
+function viewMese({ entries, profile }) {
+  const m = c.monthlySummary(entries, state.year, state.month);
+  const y = c.yearSummary(entries, state.year);
+  const health = c.healthDeduction(entries, state.year);
+  const sport = c.sportStatus(entries, state.year);
+  const upTo = state.year < today.getFullYear() ? 12 : today.getMonth() + 1;
+  const missing = c.missingPayslips(entries, state.year, upTo);
+  const stats = (s) => h('div', { className: 'stats' },
+    stat('Entrate nette', eur(s.income)), stat('Spese sanitarie', eur(s.expenses)),
+    stat('IRPEF e addizionali trattenute', eur(s.tax)), stat('Contributi previdenziali', eur(s.inps)));
+  const month = select('month', MONTHS.map((t, i) => [i + 1, t]), state.month);
+  month.addEventListener('change', () => { state.month = Number(month.value); render(); });
+  return [
+    card('Mese', month, stats(m)),
+    card(`Totale ${state.year}`, stats(y)),
+    card('Cose da sapere',
+      h('ul', {},
+        h('li', {}, missing.length ? `Cedolini mancanti: ${missing.map((i) => MONTHS[i - 1]).join(', ')}.` : 'Cedolini: nessun mese mancante.'),
+        h('li', {}, `Spese sanitarie: detrazione stimata ${eur(health.deduction)} (19% oltre 129,11 €).`,
+          health.excluded ? ` Escluse ${eur(health.excluded)} pagate in contanti.` : ''),
+        h('li', {}, sport.irpefDue ? 'Compensi sportivi oltre 15.000 €: la parte eccedente è tassata.'
+          : `Compensi sportivi ${eur(sport.total)}: esenti IRPEF, ancora ${eur(sport.toIrpef)} di margine.` + (sport.inpsDue ? ' Oltre 5.000 € sono dovuti contributi INPS.' : '')),
+        h('li', {}, rentText(profile)),
+      ),
+      h('p', { className: 'note' }, 'Il saldo di fine anno (a credito o a debito) non è ancora calcolato. Arriva nella prossima fase.')),
+  ];
+}
+
+function rentText(p) {
+  if (state.year !== c.RULES.year) return `Affitto: le regole caricate valgono solo per il ${c.RULES.year}.`;
+  const d = c.rentDeduction({ contract: p.contract, income: p.income ?? null, days: p.days ?? 365, share: p.share ?? NaN });
+  return d == null ? 'Affitto: per stimare la detrazione completa tipo di contratto, reddito e quota nel Profilo.'
+    : `Affitto: detrazione stimata ${eur(d)}.`;
+}
+
+function viewVoci({ entries }) {
+  const type = select('type', Object.entries(FIELDS).map(([k, f]) => [k, f.label]), state.entryType);
+  type.addEventListener('change', () => { state.entryType = type.value; render(); });
+  const f = FIELDS[state.entryType];
+  const form = h('form', { onsubmit: (ev) => {
+    ev.preventDefault();
+    const data = new FormData(form);
+    const entry = { id: crypto.randomUUID(), type: state.entryType, date: data.get('date'), note: data.get('note') };
+    for (const [key, label] of Object.entries(f.amounts)) {
+      const text = data.get(key).trim();
+      const value = text === '' && state.entryType === 'payslip' && !['gross', 'net'].includes(key) ? 0 : c.parseAmount(text);
+      if (value == null) return say(`Controlla il campo "${label}": scrivi un importo come 1.234,56.`, true);
+      entry[key] = value;
+    }
+    if (state.entryType === 'health') { entry.traceable = data.has('traceable'); entry.exempt = data.has('exempt'); }
+    save(() => db.put('entries', entry), 'Voce salvata.');
+  } },
+    row('Tipo', type),
+    row(state.entryType === 'payslip' ? 'Data di pagamento' : 'Data', h('input', { type: 'date', name: 'date', required: true })),
+    Object.entries(f.amounts).map(([k, label]) => row(label, h('input', { name: k, inputMode: 'decimal', placeholder: '0,00' }))),
+    state.entryType === 'health' && [
+      h('label', { className: 'check' }, h('input', { type: 'checkbox', name: 'traceable', checked: true }), ' Pagata con carta, bancomat o bonifico'),
+      h('label', { className: 'check' }, h('input', { type: 'checkbox', name: 'exempt' }), ' Farmaco, dispositivo medico o struttura pubblica/accreditata'),
+    ],
+    row('Nota', h('input', { name: 'note' })),
+    h('button', {}, 'Salva'));
+
+  const list = entries.filter((e) => e.date.startsWith(`${state.year}-`)).sort((a, b) => b.date.localeCompare(a.date));
+  return [
+    card('Nuova voce', form),
+    card(`Voci ${state.year}`, list.length ? h('ul', { className: 'list' }, list.map((e) => h('li', {},
+      h('div', {}, h('strong', {}, `${dateIt(e.date)} · ${FIELDS[e.type].label}`), h('br'),
+        e.type === 'payslip' ? `Netto ${eur(e.net)} · lordo ${eur(e.gross)}` : eur(e.amount), e.note ? ` · ${e.note}` : ''),
+      h('button', { className: 'ghost', onclick: () => confirm('Eliminare questa voce?') && save(() => db.remove('entries', e.id), 'Voce eliminata.') }, 'Elimina'),
+    ))) : h('p', {}, 'Ancora nessuna voce per questo anno.')),
+  ];
+}
+
+function viewDocumenti({ documents }) {
+  const form = h('form', { onsubmit: (ev) => {
+    ev.preventDefault();
+    const data = new FormData(form);
+    const files = form.elements.file.files;
+    save(async () => {
+      for (const file of files) {
+        await db.put('documents', { id: crypto.randomUUID(), year: state.year, kind: data.get('kind'), name: file.name,
+          mime: file.type, bytes: new Uint8Array(await file.arrayBuffer()) });
+      }
+    }, 'Documenti salvati.');
+  } },
+    row('Tipo', select('kind', DOC_TYPES.map((t) => [t, t]))),
+    row('File (PDF o foto)', h('input', { type: 'file', name: 'file', accept: 'application/pdf,image/*', multiple: true, required: true })),
+    h('button', {}, `Carica nel ${state.year}`));
+  const list = documents.filter((d) => d.year === state.year).sort((a, b) => a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name));
+  return [
+    card('Carica documento', form, h('p', { className: 'note' }, 'La lettura automatica del cedolino NoiPA non è ancora attiva: inserisci gli importi in "Voci".')),
+    card(`Documenti ${state.year}`, list.length ? h('ul', { className: 'list' }, list.map((d) => h('li', {},
+      h('div', {}, h('strong', {}, d.kind), h('br'), d.name),
+      h('span', {},
+        h('button', { className: 'ghost', onclick: () => download(new Blob([d.bytes], { type: 'application/octet-stream' }), d.name) }, 'Scarica'),
+        h('button', { className: 'ghost', onclick: () => confirm('Eliminare questo documento?') && save(() => db.remove('documents', d.id), 'Documento eliminato.') }, 'Elimina')),
+    ))) : h('p', {}, 'Ancora nessun documento per questo anno.')),
+  ];
+}
+
+function viewPensione({ entries }) {
+  const y = c.yearSummary(entries, state.year);
+  return [
+    card(`Contributi ${state.year}`, h('div', { className: 'stats' },
+      stat('Previdenza obbligatoria (quota tua)', eur(y.inps)), stat('Fondo Espero (quota tua)', eur(y.espero)))),
+    card('Mese per mese', h('table', {},
+      h('tr', {}, h('th', {}, 'Mese'), h('th', {}, 'Obbligatoria'), h('th', {}, 'Espero')),
+      MONTHS.map((name, i) => {
+        const m = c.monthlySummary(entries, state.year, i + 1);
+        return h('tr', {}, h('td', {}, name), h('td', {}, eur(m.inps)), h('td', {}, eur(m.espero)));
+      }))),
+    card('Controllo', h('p', {}, 'Confronta questi importi con l\'estratto conto contributivo sul sito INPS (accesso con SPID) e con la comunicazione annuale di Espero. Qui c\'è solo la quota trattenuta a te, non quella a carico dello Stato.')),
+  ];
+}
+
+function viewProfilo({ profile }) {
+  const form = h('form', { onsubmit: (ev) => {
+    ev.preventDefault();
+    const d = new FormData(form);
+    const text = d.get('income').trim();
+    const income = text === '' ? null : c.parseAmount(text);
+    if (text !== '' && income == null) return say('Controlla il reddito: scrivi un importo come 25.000.', true);
+    const days = Number(d.get('days'));
+    const share = Number(d.get('share'));
+    save(() => db.put('profile', { id: 'me', contract: d.get('contract'), income, days, share }), 'Profilo salvato.');
+  } },
+    row('Contratto di affitto', select('contract', [['', 'Non lo so ancora'], ['libero', 'Canone libero (di solito 4+4)'], ['concordato', 'Canone concordato (di solito 3+2)']], profile.contract ?? '')),
+    row('Reddito complessivo stimato dell\'anno', h('input', { name: 'income', inputMode: 'decimal', value: profile.income != null ? String(profile.income / 100).replace('.', ',') : '' })),
+    row('Giorni dell\'anno in affitto', h('input', { type: 'number', name: 'days', min: 0, max: 365, value: profile.days ?? 365 })),
+    row('La tua quota del contratto (%)', h('input', { type: 'number', name: 'share', min: 0, max: 100, step: 'any', required: true, value: profile.share ?? '' })),
+    h('button', {}, 'Salva profilo'));
+
+  const pwd = h('input', { type: 'password', autocomplete: 'off', placeholder: 'almeno 8 caratteri' });
+  const file = h('input', { type: 'file', accept: '.json,application/json' });
+  const password = () => { if (pwd.value.length < 8) throw new Error('La password deve avere almeno 8 caratteri.'); return pwd.value; };
+  return [
+    card('Affitto', form, h('p', { className: 'note' }, 'Nel contratto: "art. 2, comma 1, L. 431/1998" indica il canone libero; "art. 2, comma 3" o un richiamo all\'accordo territoriale indica il concordato. Con due intestatari in parti uguali la quota è 50.')),
+    card('Backup',
+      h('p', {}, 'I dati sono solo in questo browser. Il backup serve a non perderli e a passarli tra Mac e iPhone. Se dimentichi la password il file non si può aprire.'),
+      row('Password del backup', pwd),
+      h('button', { onclick: () => save(async () => {
+        const text = await exportBackup(await db.dump(), password());
+        download(new Blob([text], { type: 'application/json' }), `fisco-backup-${new Date().toISOString().slice(0, 10)}.json`);
+        localStorage.setItem('lastBackup', Date.now());
+      }, 'Backup creato: controlla di averlo salvato.') }, 'Crea backup'),
+      row('Ripristina da file', file),
+      h('button', { className: 'ghost', onclick: () => save(async () => {
+        if (!file.files[0]) throw new Error('Scegli prima il file di backup.');
+        const data = await importBackup(await file.files[0].text(), pwd.value);
+        if (!confirm('I dati presenti su questo dispositivo verranno sostituiti. Continuare?')) throw new Error('Ripristino annullato.');
+        await db.replaceAll(data);
+      }, 'Dati ripristinati.') }, 'Ripristina')),
+  ];
+}
+
+const TABS = { mese: ['Mese', viewMese], voci: ['Voci', viewVoci], documenti: ['Documenti', viewDocumenti], pensione: ['Pensione', viewPensione], profilo: ['Profilo', viewProfilo] };
+
+async function render() {
+  say('');
+  const data = await db.dump();
+  document.getElementById('tabs').replaceChildren(...Object.entries(TABS).map(([k, [label]]) =>
+    h('button', { className: k === state.tab ? 'on' : '', onclick: () => { state.tab = k; render(); } }, label)));
+  const last = Number(localStorage.getItem('lastBackup'));
+  const stale = (data.entries.length || data.documents.length) && Date.now() - last > 30 * 864e5;
+  document.getElementById('view').replaceChildren(
+    ...(stale ? [h('p', { className: 'warn' }, 'Non hai un backup recente: crealo dalla scheda Profilo.')] : []),
+    ...TABS[state.tab][1](data));
+}
+
+const year = document.getElementById('year');
+year.append(...[2026, 2027].map((y) => h('option', { value: y }, String(y))));
+year.addEventListener('change', () => { state.year = Number(year.value); render(); });
+
+render().catch(() => say('Non riesco ad aprire l\'archivio locale. Non usare la navigazione privata.', true));
+navigator.storage?.persist?.();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');

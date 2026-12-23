@@ -1,0 +1,20 @@
+:root{--bg:#f4f6f5;--card:#fff;--fg:#17211e;--mute:#5d6b66;--accent:#1f5c4a;--line:#dfe5e2}
+@media (prefers-color-scheme:dark){:root{--bg:#111614;--card:#1a211e;--fg:#e7ece9;--mute:#9aa8a2;--accent:#5fbf9f;--line:#2c3632}}
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:720px;padding:env(safe-area-inset-top) 16px 48px;font:16px/1.45 system-ui,sans-serif;background:var(--bg);color:var(--fg)}
+header{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+h1{font-size:1.4rem}h2{font-size:1.05rem;margin:0 0 12px}
+nav{display:flex;gap:4px;overflow-x:auto;margin-bottom:12px}
+section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:12px}
+input,select,button{font:inherit;color:inherit;border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:var(--card);max-width:100%}
+button{background:var(--accent);border-color:var(--accent);color:var(--card);cursor:pointer}
+button.ghost,nav button{background:transparent;color:var(--accent);margin-left:4px}
+nav button{margin:0;flex:1 0 auto;padding:8px 6px;font-size:.9rem}nav button.on{background:var(--accent);color:var(--card)}
+.row{display:grid;gap:4px;margin-bottom:10px}.row span,.note{color:var(--mute);font-size:.9rem}
+.check{display:block;margin-bottom:10px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;margin-top:12px}
+.stat span{display:block;color:var(--mute);font-size:.85rem}.stat strong{font-size:1.35rem;font-variant-numeric:tabular-nums}
+.list{list-style:none;padding:0;margin:0}.list li{display:flex;justify-content:space-between;gap:8px;align-items:center;padding:10px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}td,th{text-align:right;padding:6px 0;border-top:1px solid var(--line)}td:first-child,th:first-child{text-align:left}
+.warn{border:1px solid #c98a1b;border-radius:10px;padding:10px}
+#msg{position:sticky;bottom:8px;background:var(--card);border-radius:8px;padding:8px;text-align:center}#msg:empty{display:none}#msg.bad{color:#c0392b}
