@@ -43,6 +43,7 @@ export function parseNoipa(text) {
     irpef: one('Totale ritenute fiscali al netto delle detrazioni'),
     addiz: lines(/800\/\w+.*ADDIZ/), inps: one('Totale ritenute previdenziali'),
     espero: lines(/800\/\w+.*ESPERO/), acconto: lines(/MOD\.\s?730 - .*ACCONTO IRPEF/), rimb730,
+    stip: one('(?:^|\\s)Stipendio'), altri: one('(?:^|\\s)Altri\\s+assegni'),
     impAC: ac ? parseAmount(ac[1]) : 0, irpefAC: ac ? parseAmount(ac[2]) : 0,
   };
 }

@@ -1,5 +1,6 @@
 import * as c from './calc.js';
 import * as db from './store.js';
+import { viewAndamento } from './andamento.js';
 import { parseNoipa, readPdfText } from './noipa.js';
 import { exportBackup, importBackup } from './backup.js';
 
@@ -14,7 +15,7 @@ const FIELDS = {
 };
 
 const today = new Date();
-const state = { tab: 'mese', year: 2026, month: today.getFullYear() === 2026 ? today.getMonth() + 1 : 12, entryType: 'payslip' };
+const state = { tab: 'andamento', year: 2026, month: today.getFullYear() === 2026 ? today.getMonth() + 1 : 12, entryType: 'payslip' };
 
 // Tutto il testo passa da textContent: niente HTML costruito con i dati.
 function h(tag, props = {}, ...children) {
@@ -265,11 +266,24 @@ function viewProfilo({ profile }) {
   ];
 }
 
-const TABS = { mese: ['Mese', viewMese], voci: ['Voci', viewVoci], documenti: ['Documenti', viewDocumenti], pensione: ['Pensione', viewPensione], profilo: ['Profilo', viewProfilo] };
+// Cedolini importati con una versione precedente: rilegge dal PDF salvato i campi nuovi.
+async function upgradePayslips({ entries, documents }) {
+  for (const e of entries.filter((x) => x.id.startsWith('noipa-') && x.stip === undefined)) {
+    const doc = documents.find((d) => d.id === e.id);
+    if (!doc) continue;
+    try {
+      Object.assign(e, parseNoipa(await readPdfText(doc.bytes)));
+      await db.put('entries', e);
+    } catch { /* resta com'è */ }
+  }
+}
+
+const TABS = { andamento: ['Andamento', (data) => viewAndamento(data, state.year, { h, card, stat, eur })], mese: ['Mese', viewMese], voci: ['Voci', viewVoci], documenti: ['Documenti', viewDocumenti], pensione: ['Pensione', viewPensione], profilo: ['Profilo', viewProfilo] };
 
 async function render() {
   say('');
   const data = await db.dump();
+  await upgradePayslips(data);
   document.getElementById('tabs').replaceChildren(...Object.entries(TABS).map(([k, [label]]) =>
     h('button', { className: k === state.tab ? 'on' : '', onclick: () => { state.tab = k; render(); } }, label)));
   const last = Number(localStorage.getItem('lastBackup'));

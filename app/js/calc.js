@@ -82,16 +82,52 @@ export function irpefEstimate(entries, year, profile = {}) {
   const unknown = sum(outside.filter((e) => !e.taxable), 'amount');
   const R = Math.max(...pays.map((e) => e.impAC || 0)) + sum(known, 'taxable');
   if (R <= 2000000) return { missing: 'Con un reddito fino a 20.000 € valgono regole che l\'app non calcola ancora.' };
-  const part = (a, b) => Math.trunc((a / b) * 10000) / 10000;
-  const gross = Math.round(Math.min(R, 2800000) * 0.23 + Math.max(0, Math.min(R, 5000000) - 2800000) * 0.33 + Math.max(0, R - 5000000) * 0.43);
-  let work = R <= 2800000 ? 191000 + 119000 * part(2800000 - R, 1300000) : R <= 5000000 ? 191000 * part(5000000 - R, 2200000) : 0;
-  if (R > 2500000 && R <= 3500000) work += 6500;
-  work = Math.round(work);
-  const wedge = R <= 3200000 ? 100000 : R <= 4000000 ? Math.round(100000 * part(4000000 - R, 800000)) : 0;
+  const { gross, work, wedge } = irpefBase(R);
   const health = healthDeduction(entries, year).deduction;
   const rent = rentDeduction({ contract: profile.contract, income: profile.income ?? R, days: profile.days ?? 365, share: profile.share ?? NaN });
   const net = Math.max(0, gross - work - wedge - health - (rent ?? 0));
   const withheld = Math.max(...pays.map((e) => e.irpefAC || 0)) + sum(known, 'withheld');
   const advances = sum(pays, 'acconto');
   return { unknown, income: R, gross, work, wedge, health, rent, net, withheld, advances, balance: net - withheld - advances };
+}
+
+function irpefBase(R) {
+  const part = (a, b) => Math.trunc((a / b) * 10000) / 10000;
+  const gross = brackets(R).reduce((t, x) => t + x.tax, 0);
+  let work = R <= 2800000 ? 191000 + 119000 * part(2800000 - R, 1300000) : R <= 5000000 ? 191000 * part(5000000 - R, 2200000) : 0;
+  if (R > 2500000 && R <= 3500000) work += 6500;
+  const wedge = R <= 3200000 ? 100000 : R <= 4000000 ? Math.round(100000 * part(4000000 - R, 800000)) : 0;
+  return { gross, work: Math.round(work), wedge };
+}
+
+export function brackets(R) {
+  return [[0, 2800000, 0.23], [2800000, 5000000, 0.33], [5000000, Infinity, 0.43]].map(([from, to, rate]) => {
+    const amount = Math.max(0, Math.min(R, to) - from);
+    return { from, to, rate, amount, tax: Math.round(amount * rate) };
+  });
+}
+
+// Quanta IRPEF in più si paga sui prossimi 1.000 €, detrazioni che calano comprese.
+export function marginalRate(R) {
+  const net = (x) => { const b = irpefBase(x); return Math.max(0, b.gross - b.work - b.wedge); };
+  return (net(R + 100000) - net(R)) / 100000;
+}
+
+export function ral(entries, year) {
+  const last = inYear(entries, year, 'payslip').filter((e) => e.stip).sort((a, b) => a.date.localeCompare(b.date)).pop();
+  return last ? last.stip * 13 + (last.altri || 0) * 12 : null;
+}
+
+export function trend(entries, year) {
+  const list = inYear(entries, year);
+  const month = (e) => Number(e.date.slice(5, 7));
+  return Array.from({ length: 12 }, (_, i) => {
+    const m = i + 1;
+    const of = list.filter((e) => month(e) === m);
+    const upTo = list.filter((e) => month(e) <= m);
+    const net = of.reduce((t, e) => t + (e.type === 'payslip' ? e.net - (e.rimb730 || 0) : e.type === 'sport' || e.type === 'school' ? e.amount : 0), 0);
+    const taxable = Math.max(0, ...upTo.filter((e) => e.type === 'payslip').map((e) => e.impAC || 0))
+      + sum(upTo.filter((e) => e.type === 'school' && !e.included), 'taxable');
+    return { month: m, net, taxable };
+  });
 }

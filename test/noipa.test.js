@@ -5,6 +5,8 @@ import { irpefEstimate, yearSummary } from '../app/js/calc.js';
 
 // Cedolino inventato.
 const slip = `RATA: Agosto 2026   ID CEDOLINO: ABC123
+   Stipendio   1.000,00
+   Altri assegni   100,00
 Pagamento ... Valuta/Esigibilità: 21 Agosto 2026
 Totale ritenute previdenziali   200,00
 Totale ritenute fiscali al netto delle detrazioni   150,00
@@ -20,7 +22,7 @@ Imponibile AC:   10.000,00   IRPEF AC:   900,00   Aliquota massima: 23,00`;
 test('legge un cedolino', () => {
   assert.deepEqual(parseNoipa(slip), { id: 'noipa-ABC123', type: 'payslip', date: '2026-08-21', note: 'NoiPA, Agosto 2026',
     gross: 200000, net: 192000, irpef: 15000, addiz: 3000, inps: 20000, espero: 10000, acconto: 10000, rimb730: 50000,
-    impAC: 1000000, irpefAC: 90000 });
+    stip: 100000, altri: 10000, impAC: 1000000, irpefAC: 90000 });
 });
 test('rifiuta file estranei o conti che non tornano', () => {
   assert.throws(() => parseNoipa('fattura qualsiasi'), /non sembra/);

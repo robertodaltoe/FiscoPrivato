@@ -69,6 +69,7 @@ const mime = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css
   await page.reload();
   await ctx.setOffline(true);
   await page.reload();
+  await page.locator('nav').getByRole('button', { name: 'Mese' }).click();
   await page.getByText('Totale 2026').waitFor();
   await page.locator('select[name=month]').selectOption('1');
   const text = await page.locator('main').innerText();
