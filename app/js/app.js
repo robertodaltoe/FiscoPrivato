@@ -1,5 +1,6 @@
 import * as c from './calc.js';
 import * as db from './store.js';
+import { parseNoipa, readPdfText } from './noipa.js';
 import { exportBackup, importBackup } from './backup.js';
 
 const MONTHS = ['Gennaio', 'Febbraio', 'Marzo', 'Aprile', 'Maggio', 'Giugno', 'Luglio', 'Agosto', 'Settembre', 'Ottobre', 'Novembre', 'Dicembre'];
@@ -64,17 +65,44 @@ function viewMese({ entries, profile }) {
           health.excluded ? ` Escluse ${eur(health.excluded)} pagate in contanti.` : ''),
         h('li', {}, sport.irpefDue ? 'Compensi sportivi oltre 15.000 €: la parte eccedente è tassata.'
           : `Compensi sportivi ${eur(sport.total)}: esenti IRPEF, ancora ${eur(sport.toIrpef)} di margine.` + (sport.inpsDue ? ' Oltre 5.000 € sono dovuti contributi INPS.' : '')),
-        h('li', {}, rentText(profile)),
-      ),
-      h('p', { className: 'note' }, 'Il saldo di fine anno (a credito o a debito) non è ancora calcolato. Arriva nella prossima fase.')),
+        h('li', {}, rentText(entries, profile)),
+        duplicated(entries) && h('li', {}, 'Attenzione: in qualche mese ci sono sia un cedolino NoiPA sia uno inserito a mano. Controlla in "Voci" di non contarlo due volte.'),
+      )),
+    saldoCard(entries, profile),
   ];
 }
 
-function rentText(p) {
+function rentText(entries, p) {
   if (state.year !== c.RULES.year) return `Affitto: le regole caricate valgono solo per il ${c.RULES.year}.`;
-  const d = c.rentDeduction({ contract: p.contract, income: p.income ?? null, days: p.days ?? 365, share: p.share ?? NaN });
-  return d == null ? 'Affitto: per stimare la detrazione completa tipo di contratto, reddito e quota nel Profilo.'
-    : `Affitto: detrazione stimata ${eur(d)}.`;
+  const fromSlips = Math.max(0, ...entries.filter((e) => e.date.startsWith(`${state.year}-`)).map((e) => e.impAC || 0));
+  const d = c.rentDeduction({ contract: p.contract, income: p.income ?? (fromSlips || null), days: p.days ?? 365, share: p.share ?? NaN });
+  if (d == null) return 'Affitto: per stimare la detrazione completa tipo di contratto e quota nel Profilo.';
+  return d === 0 ? 'Affitto: nessuna detrazione, il reddito supera 30.987,41 €.' : `Affitto: detrazione stimata ${eur(d)}.`;
+}
+
+function duplicated(entries) {
+  const pays = entries.filter((e) => e.type === 'payslip' && e.date.startsWith(`${state.year}-`));
+  const auto = new Set(pays.filter((e) => e.id.startsWith('noipa-')).map((e) => e.date.slice(0, 7)));
+  return pays.some((e) => !e.id.startsWith('noipa-') && auto.has(e.date.slice(0, 7)));
+}
+
+function saldoCard(entries, profile) {
+  const r = c.irpefEstimate(entries, state.year, profile);
+  if (r.missing) return card('Saldo IRPEF di fine anno', h('p', {}, r.missing));
+  const line = (label, value) => h('tr', {}, h('td', {}, label), h('td', {}, value));
+  return card('Saldo IRPEF di fine anno (stima)',
+    h('div', { className: 'stats' }, stat(r.balance > 0 ? 'A debito' : 'A credito', eur(Math.abs(r.balance)))),
+    h('table', {},
+      line('Reddito da cedolini', eur(r.income)),
+      line('IRPEF lorda', eur(r.gross)),
+      line('Detrazione lavoro dipendente', `- ${eur(r.work)}`),
+      line('Ulteriore detrazione', `- ${eur(r.wedge)}`),
+      line('Spese sanitarie', `- ${eur(r.health)}`),
+      line('Affitto', r.rent == null ? 'manca un dato' : `- ${eur(r.rent)}`),
+      line('IRPEF dovuta', eur(r.net)),
+      line('Già trattenuta in busta', `- ${eur(r.withheld)}`),
+      line('Acconti 730 trattenuti', `- ${eur(r.advances)}`)),
+    h('p', { className: 'note' }, 'Vale se non hai altri redditi tassati oltre ai cedolini. Non comprende addizionali e arretrati di anni precedenti. NoiPA può trattenere parte della differenza con il conguaglio di inizio anno: in quel caso aggiorna caricando quel cedolino, e il dato definitivo resta la Certificazione Unica.'));
 }
 
 function viewVoci({ entries }) {
@@ -105,7 +133,11 @@ function viewVoci({ entries }) {
     h('button', {}, 'Salva'));
 
   const list = entries.filter((e) => e.date.startsWith(`${state.year}-`)).sort((a, b) => b.date.localeCompare(a.date));
+  const slips = h('input', { type: 'file', accept: 'application/pdf', multiple: true });
+  const preview = h('div');
+  slips.addEventListener('change', () => readSlips([...slips.files], preview));
   return [
+    card('Importa cedolini NoiPA', row('Scegli uno o più PDF', slips), preview),
     card('Nuova voce', form),
     card(`Voci ${state.year}`, list.length ? h('ul', { className: 'list' }, list.map((e) => h('li', {},
       h('div', {}, h('strong', {}, `${dateIt(e.date)} · ${FIELDS[e.type].label}`), h('br'),
@@ -113,6 +145,33 @@ function viewVoci({ entries }) {
       h('button', { className: 'ghost', onclick: () => confirm('Eliminare questa voce?') && save(() => db.remove('entries', e.id), 'Voce eliminata.') }, 'Elimina'),
     ))) : h('p', {}, 'Ancora nessuna voce per questo anno.')),
   ];
+}
+
+async function readSlips(files, preview) {
+  say('Leggo i cedolini…');
+  const good = [], bad = [];
+  for (const file of files) {
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      good.push({ file, bytes, entry: parseNoipa(await readPdfText(bytes)) });
+    } catch (e) { bad.push(`${file.name}: ${e.message}`); }
+  }
+  say('');
+  good.sort((a, b) => a.entry.date.localeCompare(b.entry.date));
+  preview.replaceChildren(
+    ...bad.map((t) => h('p', { className: 'warn' }, t)),
+    good.length ? h('div', {},
+      h('p', {}, `Controlla i numeri sul cedolino, poi conferma. Letti: ${good.length}.`),
+      h('ul', { className: 'list' }, good.map(({ entry: e }) => h('li', {}, h('div', {},
+        h('strong', {}, `${dateIt(e.date)} · ${e.note}`), h('br'),
+        `Netto ${eur(e.net)} · lordo ${eur(e.gross)} · IRPEF ${eur(e.irpef)} · addizionali ${eur(e.addiz)} · contributi ${eur(e.inps)} · Espero ${eur(e.espero)}`,
+        e.acconto ? ` · acconto 730 ${eur(e.acconto)}` : '', e.rimb730 ? ` · rimborso 730 ${eur(e.rimb730)}` : '')))),
+      h('button', { onclick: () => save(async () => {
+        for (const { file, bytes, entry } of good) {
+          await db.put('entries', entry);
+          await db.put('documents', { id: entry.id, year: Number(entry.date.slice(0, 4)), kind: 'Cedolino', name: file.name, mime: 'application/pdf', bytes });
+        }
+      }, `Cedolini salvati: ${good.length}.`) }, 'Conferma e salva')) : h('span'));
 }
 
 function viewDocumenti({ documents }) {
@@ -132,7 +191,7 @@ function viewDocumenti({ documents }) {
     h('button', {}, `Carica nel ${state.year}`));
   const list = documents.filter((d) => d.year === state.year).sort((a, b) => a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name));
   return [
-    card('Carica documento', form, h('p', { className: 'note' }, 'La lettura automatica del cedolino NoiPA non è ancora attiva: inserisci gli importi in "Voci".')),
+    card('Carica documento', form, h('p', { className: 'note' }, 'I cedolini NoiPA si importano dalla scheda "Voci": i numeri vengono letti da soli e il PDF è salvato qui.')),
     card(`Documenti ${state.year}`, list.length ? h('ul', { className: 'list' }, list.map((d) => h('li', {},
       h('div', {}, h('strong', {}, d.kind), h('br'), d.name),
       h('span', {},

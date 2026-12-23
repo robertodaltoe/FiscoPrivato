@@ -68,3 +68,25 @@ export function missingPayslips(entries, year, upToMonth) {
   const have = new Set(inYear(entries, year, 'payslip').map((e) => Number(e.date.slice(5, 7))));
   return Array.from({ length: upToMonth }, (_, i) => i + 1).filter((m) => !have.has(m));
 }
+
+// Stima del saldo IRPEF 2026 per un lavoro dipendente (art. 13 TUIR, L. 207/2024 art. 1 c. 6).
+export function irpefEstimate(entries, year, profile = {}) {
+  if (year !== RULES.year) return { missing: `Le regole caricate valgono solo per il ${RULES.year}.` };
+  const pays = inYear(entries, year, 'payslip');
+  if (!pays.some((e) => e.impAC && e.date.slice(5, 7) === '12'))
+    return { missing: 'Serve il cedolino NoiPA di dicembre: la stima usa i totali dell\'intero anno.' };
+  const R = Math.max(...pays.map((e) => e.impAC || 0));
+  if (R <= 2000000) return { missing: 'Con un reddito fino a 20.000 € valgono regole che l\'app non calcola ancora.' };
+  const part = (a, b) => Math.trunc((a / b) * 10000) / 10000;
+  const gross = Math.round(Math.min(R, 2800000) * 0.23 + Math.max(0, Math.min(R, 5000000) - 2800000) * 0.33 + Math.max(0, R - 5000000) * 0.43);
+  let work = R <= 2800000 ? 191000 + 119000 * part(2800000 - R, 1300000) : R <= 5000000 ? 191000 * part(5000000 - R, 2200000) : 0;
+  if (R > 2500000 && R <= 3500000) work += 6500;
+  work = Math.round(work);
+  const wedge = R <= 3200000 ? 100000 : R <= 4000000 ? Math.round(100000 * part(4000000 - R, 800000)) : 0;
+  const health = healthDeduction(entries, year).deduction;
+  const rent = rentDeduction({ contract: profile.contract, income: profile.income ?? R, days: profile.days ?? 365, share: profile.share ?? NaN });
+  const net = Math.max(0, gross - work - wedge - health - (rent ?? 0));
+  const withheld = Math.max(...pays.map((e) => e.irpefAC || 0));
+  const advances = sum(pays, 'acconto');
+  return { income: R, gross, work, wedge, health, rent, net, withheld, advances, balance: net - withheld - advances };
+}

@@ -1,6 +1,7 @@
 # FiscoPrivato
 
 App installabile per seguire entrate, spese detraibili, documenti e contributi, mese per mese.
+Legge i cedolini NoiPA nel browser con pdf.js (Apache 2.0, in `app/vendor`).
 I dati restano solo nel browser del dispositivo: in questo repository c'è soltanto il codice.
 Non caricare qui buste paga, documenti o file di backup.
 
