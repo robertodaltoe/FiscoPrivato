@@ -71,6 +71,23 @@ export function otherDeductions(entries, year) {
   return { rows, deduction: sum(rows, 'deduction'), excluded: sum(list.filter((e) => !e.traceable), 'amount') };
 }
 
+// Confronto tra le cifre dell'app e quelle di Certificazione Unica o precompilata (che arrotondano all'euro).
+export function checkRows(entries, year, profile = {}, yours = {}) {
+  const e = irpefEstimate(entries, year, profile);
+  const known = (v) => (e.missing ? null : v);
+  return [
+    ['income', 'Reddito da lavoro dipendente (C1-C3, CU punto 1)', known(e.income)],
+    ['withheld', 'IRPEF trattenuta (C9, CU punto 21)', known(e.withheld)],
+    ['advances', 'Acconti IRPEF versati (F1)', known(e.advances)],
+    ['health', 'Spese sanitarie (E1)', healthDeduction(entries, year).eligible],
+    ['other', 'Altre spese detraibili (E8-E10)', sum(otherDeductions(entries, year).rows, 'eligible')],
+  ].map(([id, label, app]) => {
+    const value = yours[id] ?? null;
+    const diff = value == null || app == null ? null : value - app;
+    return { id, label, app, yours: value, diff, ok: diff != null && Math.abs(diff) <= 100 };
+  });
+}
+
 export function sportStatus(entries, year) {
   const total = sum(inYear(entries, year, 'sport'), 'amount');
   const { inps, irpef } = RULES.sport;

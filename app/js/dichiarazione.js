@@ -2,7 +2,7 @@ import * as c from './calc.js';
 import { DEADLINES, toIcs, checklist } from './scadenze.js';
 
 export function viewDichiarazione(data, year, ui) {
-  const { h, card, eur, dateIt, download, setCheck } = ui;
+  const { h, card, eur, dateIt, download, setCheck, setVerify } = ui;
   if (year !== c.RULES.year) return [card('Dichiarazione', h('p', {}, `Scadenze e documenti sono pronti solo per i redditi ${c.RULES.year}.`))];
   const today = new Date().toLocaleDateString('sv');
   const items = checklist(data, year);
@@ -27,7 +27,14 @@ export function viewDichiarazione(data, year, ui) {
         line('Spese sanitarie valide', eur(health.eligible)),
         other.rows.map((r) => line(r.label, eur(r.eligible))),
         line(e.balance > 0 ? 'Saldo stimato a debito' : 'Saldo stimato a credito', eur(Math.abs(e.balance)))),
-      !e.missing && e.unknown > 0 && h('p', { className: 'warn' }, `Mancano ${eur(e.unknown)} netti di compensi senza imponibile: questi numeri sono incompleti.`),
-      h('p', { className: 'note' }, 'Se la precompilata riporta cifre diverse, fa fede la Certificazione Unica: cerca la voce che non torna prima di inviare.')),
+      !e.missing && e.unknown > 0 && h('p', { className: 'warn' }, `Mancano ${eur(e.unknown)} netti di compensi senza imponibile: questi numeri sono incompleti.`)),
+    card('Controlla CU e precompilata',
+      h('p', {}, 'Da marzo, scrivi le cifre che leggi nella Certificazione Unica o nella precompilata.'),
+      h('ul', { className: 'list' }, c.checkRows(data.entries, year, data.profile, data.profile.verify?.[year]).map((r) => h('li', {}, h('div', {},
+        h('strong', {}, r.label), h('br'), h('span', { className: 'note' }, `App: ${r.app == null ? 'dato non ancora disponibile' : eur(r.app)}`),
+        h('label', { className: 'row' }, h('span', {}, 'Cifra che leggi'),
+          h('input', { inputMode: 'decimal', value: r.yours == null ? '' : String(r.yours / 100).replace('.', ','), onchange: (ev) => setVerify(year, r.id, ev.target.value) })),
+        r.diff != null && h('span', { className: r.ok ? 'note' : 'warn' }, r.ok ? 'Coincide.' : `Differenza di ${eur(Math.abs(r.diff))}: la cifra che leggi è ${r.diff > 0 ? 'più alta' : 'più bassa'}.`))))),
+      h('p', { className: 'note' }, 'Se trovi una differenza, controlla che ci siano tutti i cedolini e le Certificazioni Uniche. Per redditi e trattenute fa fede la Certificazione Unica.')),
   ];
 }

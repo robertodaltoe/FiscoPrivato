@@ -384,7 +384,16 @@ async function upgradePayslips({ entries, documents }) {
   }
 }
 
-const TABS = { andamento: ['Andamento', (data) => viewAndamento(data, state.year, { h, card, stat, eur })], mese: ['Mese', viewMese], voci: ['Voci', viewVoci], documenti: ['Documenti', viewDocumenti], pensione: ['Pensione', viewPensione], dichiarazione: ['730', (data) => viewDichiarazione(data, state.year, { h, card, eur, dateIt, download, setCheck })], guida: ['Guida', (data) => viewGuida(data, state.year, { h, card, eur })], profilo: ['Profilo', viewProfilo] };
+const TABS = { andamento: ['Andamento', (data) => viewAndamento(data, state.year, { h, card, stat, eur })], mese: ['Mese', viewMese], voci: ['Voci', viewVoci], documenti: ['Documenti', viewDocumenti], pensione: ['Pensione', viewPensione], dichiarazione: ['730', (data) => viewDichiarazione(data, state.year, { h, card, eur, dateIt, download, setCheck, setVerify })], guida: ['Guida', (data) => viewGuida(data, state.year, { h, card, eur })], profilo: ['Profilo', viewProfilo] };
+
+function setVerify(year, id, text) {
+  const value = text.trim() === '' ? null : c.parseAmount(text);
+  if (text.trim() !== '' && value == null) return say('Controlla l\'importo: scrivi per esempio 1.234,56.', true);
+  save(async () => {
+    const profile = await db.getProfile();
+    await db.put('profile', { ...profile, verify: { ...profile.verify, [year]: { ...profile.verify?.[year], [id]: value } } });
+  }, 'Salvato.');
+}
 
 function setCheck(key, value) {
   save(async () => {
