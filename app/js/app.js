@@ -236,19 +236,30 @@ function viewProfilo({ profile }) {
     if (text !== '' && income == null) return say('Controlla il reddito: scrivi un importo come 25.000.', true);
     const days = Number(d.get('days'));
     const share = Number(d.get('share'));
-    save(() => db.put('profile', { ...profile, id: 'me', contract: d.get('contract'), income, days, share }), 'Profilo salvato.');
+    const rateText = d.get('comRate').trim();
+    const comRate = rateText === '' ? null : c.parseAmount(rateText);
+    if (rateText !== '' && (comRate == null || comRate > 120)) return say('Controlla l\'aliquota comunale: scrivi per esempio 0,6.', true);
+    const exemptText = d.get('comExempt').trim();
+    const comExempt = exemptText === '' ? null : c.parseAmount(exemptText);
+    if (exemptText !== '' && comExempt == null) return say('Controlla la soglia di esenzione.', true);
+    const taxes = { region: d.get('region'), comRate, comExempt };
+    save(() => db.put('profile', { ...profile, ...taxes, id: 'me', contract: d.get('contract'), income, days, share }), 'Profilo salvato.');
   } },
     row('Contratto di affitto', select('contract', [['', 'Non lo so ancora'], ['libero', 'Canone libero (di solito 4+4)'], ['concordato', 'Canone concordato (di solito 3+2)']], profile.contract ?? '')),
     row('Reddito complessivo stimato dell\'anno', h('input', { name: 'income', inputMode: 'decimal', value: profile.income != null ? String(profile.income / 100).replace('.', ',') : '' })),
     row('Giorni dell\'anno in affitto', h('input', { type: 'number', name: 'days', min: 0, max: 365, value: profile.days ?? 365 })),
     row('La tua quota del contratto (%)', h('input', { type: 'number', name: 'share', min: 0, max: 100, step: 'any', required: true, value: profile.share ?? '' })),
+    h('h2', {}, 'Addizionali'),
+    row('Regione di residenza', select('region', [['', 'Scegli'], ['lombardia', 'Lombardia']], profile.region ?? '')),
+    row('Aliquota comunale (%)', h('input', { name: 'comRate', inputMode: 'decimal', placeholder: 'es. 0,6', value: profile.comRate != null ? String(profile.comRate / 100).replace('.', ',') : '' })),
+    row('Soglia di esenzione comunale (vuoto se non c\'è)', h('input', { name: 'comExempt', inputMode: 'decimal', value: profile.comExempt != null ? String(profile.comExempt / 100).replace('.', ',') : '' })),
     h('button', {}, 'Salva profilo'));
 
   const pwd = h('input', { type: 'password', autocomplete: 'off', placeholder: 'almeno 8 caratteri' });
   const file = h('input', { type: 'file', accept: '.json,application/json' });
   const password = () => { if (pwd.value.length < 8) throw new Error('La password deve avere almeno 8 caratteri.'); return pwd.value; };
   return [
-    card('Affitto', form, h('p', { className: 'note' }, 'Nel contratto: "art. 2, comma 1, L. 431/1998" indica il canone libero; "art. 2, comma 3" o un richiamo all\'accordo territoriale indica il concordato. Con due intestatari in parti uguali la quota è 50.')),
+    card('Affitto e addizionali', form, h('p', { className: 'note' }, 'Nel contratto: "art. 2, comma 1, L. 431/1998" indica il canone libero; "art. 2, comma 3" o un richiamo all\'accordo territoriale indica il concordato. Con due intestatari in parti uguali la quota è 50.')),
     card('Backup',
       h('p', {}, 'I dati sono solo in questo browser. Il backup serve a non perderli e a passarli tra Mac e iPhone. Se dimentichi la password il file non si può aprire.'),
       row('Password del backup', pwd),
@@ -269,7 +280,7 @@ function viewProfilo({ profile }) {
 
 // Cedolini importati con una versione precedente: rilegge dal PDF salvato i campi nuovi.
 async function upgradePayslips({ entries, documents }) {
-  for (const e of entries.filter((x) => x.id.startsWith('noipa-') && x.stip === undefined)) {
+  for (const e of entries.filter((x) => x.id.startsWith('noipa-') && (x.stip === undefined || x.accCom === undefined))) {
     const doc = documents.find((d) => d.id === e.id);
     if (!doc) continue;
     try {

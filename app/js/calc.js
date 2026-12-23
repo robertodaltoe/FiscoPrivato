@@ -131,3 +131,21 @@ export function trend(entries, year) {
     return { month: m, net, taxable };
   });
 }
+
+// Addizionali sul reddito 2026, trattenute nel 2027. Aliquota comunale in centesimi di punto (60 = 0,60%).
+export const REGIONS = { lombardia: [[1500000, 0.0123], [2800000, 0.0158], [5000000, 0.0172], [Infinity, 0.0173]] };
+
+export function addizionali(income, { region, comRate, comExempt } = {}, advancePaid = 0) {
+  const steps = REGIONS[region];
+  let from = 0, regional = steps ? 0 : null;
+  for (const [to, rate] of steps ?? []) {
+    regional += Math.max(0, Math.min(income, to) - from) * rate;
+    from = to;
+  }
+  if (regional != null) regional = Math.round(regional);
+  const municipal = comRate == null ? null : comExempt && income <= comExempt ? 0 : Math.round(income * comRate / 10000);
+  const balance = municipal == null ? null : Math.max(0, municipal - advancePaid);
+  const advance = municipal == null ? null : Math.round(municipal * 0.3);
+  const total = regional == null || municipal == null ? null : regional + balance + advance;
+  return { regional, municipal, balance, advance, total };
+}

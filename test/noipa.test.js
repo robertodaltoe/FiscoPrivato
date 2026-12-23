@@ -13,6 +13,7 @@ Totale ritenute fiscali al netto delle detrazioni   150,00
 800/T07  ESPERO - F.I.P.- AGGIUNTIVA LAV. -5%   80,00
 800/T02  ESPERO - F.I.P.- QUOTA BASE LAVORATORE   20,00
 800/A03  ADDIZ.REG.IRPEF(COD.FIN.10 LOMBARDIA)  scad. 11/2026   30,00
+800/CC0  ADDIZIONALE COMUNALE - ACCONTO  scad. 11/2026   5,00
 806/163  MOD.730 - RIMB. SALDO IRPEF   500,00
 800/164  MOD.730 - PRIMO ACCONTO IRPEF  scad. 08/2026   100,00
 Totale:   580,00   2.500,00
@@ -21,7 +22,7 @@ Imponibile AC:   10.000,00   IRPEF AC:   900,00   Aliquota massima: 23,00`;
 
 test('legge un cedolino', () => {
   assert.deepEqual(parseNoipa(slip), { id: 'noipa-ABC123', type: 'payslip', date: '2026-08-21', note: 'NoiPA, Agosto 2026',
-    gross: 200000, net: 192000, irpef: 15000, addiz: 3000, inps: 20000, espero: 10000, acconto: 10000, rimb730: 50000,
+    gross: 200000, net: 192000, irpef: 15000, addiz: 3500, accCom: 500, inps: 20000, espero: 10000, acconto: 10000, rimb730: 50000,
     stip: 100000, altri: 10000, impAC: 1000000, irpefAC: 90000 });
 });
 test('rifiuta file estranei o conti che non tornano', () => {

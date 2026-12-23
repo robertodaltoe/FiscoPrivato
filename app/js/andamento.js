@@ -59,6 +59,22 @@ function meter(ratio) {
   return root;
 }
 
+function addizionaliCard(entries, profile, year, income, partial, { h, card, stat, eur }) {
+  const paid = entries.filter((e) => e.type === 'payslip' && e.date.startsWith(`${year}-`)).reduce((t, e) => t + (e.accCom || 0), 0);
+  const a = c.addizionali(income, profile, paid);
+  const title = `Addizionali: cosa ti tratterranno nel ${year + 1}`;
+  if (a.total == null) return card(title, h('p', {}, 'Scegli la regione e scrivi l\'aliquota comunale nella scheda Profilo.'));
+  const line = (label, value) => h('tr', {}, h('td', {}, label), h('td', {}, value));
+  return card(title,
+    h('div', { className: 'stats' }, stat('Totale stimato', eur(a.total))),
+    h('table', {},
+      line(`Regionale ${year}`, eur(a.regional)),
+      line(`Comunale ${year}, saldo`, eur(a.balance)),
+      line(`Comunale ${year + 1}, acconto 30%`, eur(a.advance))),
+    h('p', { className: 'note' }, `Comunale ${year} totale ${eur(a.municipal)}, meno ${eur(paid)} di acconto già trattenuto. Di solito escono a rate in busta fino a novembre: circa ${eur(Math.round(a.total / 9))} al mese su 9 rate.`,
+      partial ? ' Calcolo provvisorio: l\'anno non è completo.' : ''));
+}
+
 export function viewAndamento({ entries, profile }, year, ui) {
   const { h, card, stat, eur } = ui;
   if (year !== c.RULES.year) return [card('Andamento', h('p', {}, `Le regole caricate valgono solo per il ${c.RULES.year}.`))];
@@ -97,6 +113,7 @@ export function viewAndamento({ entries, profile }, year, ui) {
         h('tr', {}, h('td', {}, 'IRPEF lorda'), h('td', {}, eur(gross))),
         !estimate.missing && h('tr', {}, h('td', {}, 'Detrazioni'), h('td', {}, `- ${eur(gross - estimate.net)}`)),
         !estimate.missing && h('tr', {}, h('td', {}, 'IRPEF dovuta'), h('td', {}, eur(estimate.net)))),
-      h('p', { className: 'note' }, 'Addizionali regionale e comunale escluse.')),
+      h('p', { className: 'note' }, 'Addizionali regionale e comunale escluse: sono qui sotto.')),
+    addizionaliCard(entries, profile, year, income, estimate.missing, ui),
   ];
 }
