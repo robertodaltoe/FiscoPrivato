@@ -65,6 +65,18 @@ const mime = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css
   await page.getByRole('button', { name: 'Ripristina', exact: true }).click();
   await expectMsg('Dati ripristinati');
 
+  await tab('730');
+  const [ics] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Aggiungi al calendario' }).click()]);
+  assert(fs.readFileSync(await ics.path(), 'utf8').includes('BEGIN:VEVENT'));
+  await page.getByRole('checkbox').last().check();
+  await expectMsg('Salvato');
+  await tab('Profilo');
+  await page.locator('[name=share]').fill('100');
+  await page.getByRole('button', { name: 'Salva profilo' }).click();
+  await expectMsg('Profilo salvato');
+  await tab('730');
+  assert(await page.getByRole('checkbox').last().isChecked());
+  await page.screenshot({ path: process.env.SHOT730, fullPage: true });
   await page.evaluate(() => navigator.serviceWorker.ready);
   await page.reload();
   await ctx.setOffline(true);

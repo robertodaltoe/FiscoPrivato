@@ -1,11 +1,12 @@
 import * as c from './calc.js';
 import * as db from './store.js';
 import { viewAndamento } from './andamento.js';
+import { viewDichiarazione } from './dichiarazione.js';
 import { parseNoipa, readPdfText } from './noipa.js';
 import { exportBackup, importBackup } from './backup.js';
 
 const MONTHS = ['Gennaio', 'Febbraio', 'Marzo', 'Aprile', 'Maggio', 'Giugno', 'Luglio', 'Agosto', 'Settembre', 'Ottobre', 'Novembre', 'Dicembre'];
-const DOC_TYPES = ['Cedolino', 'Certificazione Unica', 'Compenso sportivo', 'Spesa sanitaria', 'Contratto di affitto', 'Fondo pensione', 'Estratto INPS', 'Altro'];
+const DOC_TYPES = ['Cedolino', 'Certificazione Unica', 'Compenso sportivo', 'Spesa sanitaria', 'Contratto di affitto', 'Fondo pensione', 'Estratto INPS', 'Dichiarazione precedente', 'Altro'];
 const FIELDS = {
   payslip: { label: 'Cedolino', amounts: { gross: 'Lordo', net: 'Netto pagato', irpef: 'IRPEF trattenuta', addiz: 'Addizionali trattenute', inps: 'Contributi previdenziali (quota tua)', espero: 'Contributo Espero (quota tua)' } },
   sport: { label: 'Compenso sportivo', amounts: { amount: 'Importo ricevuto' } },
@@ -235,7 +236,7 @@ function viewProfilo({ profile }) {
     if (text !== '' && income == null) return say('Controlla il reddito: scrivi un importo come 25.000.', true);
     const days = Number(d.get('days'));
     const share = Number(d.get('share'));
-    save(() => db.put('profile', { id: 'me', contract: d.get('contract'), income, days, share }), 'Profilo salvato.');
+    save(() => db.put('profile', { ...profile, id: 'me', contract: d.get('contract'), income, days, share }), 'Profilo salvato.');
   } },
     row('Contratto di affitto', select('contract', [['', 'Non lo so ancora'], ['libero', 'Canone libero (di solito 4+4)'], ['concordato', 'Canone concordato (di solito 3+2)']], profile.contract ?? '')),
     row('Reddito complessivo stimato dell\'anno', h('input', { name: 'income', inputMode: 'decimal', value: profile.income != null ? String(profile.income / 100).replace('.', ',') : '' })),
@@ -278,7 +279,14 @@ async function upgradePayslips({ entries, documents }) {
   }
 }
 
-const TABS = { andamento: ['Andamento', (data) => viewAndamento(data, state.year, { h, card, stat, eur })], mese: ['Mese', viewMese], voci: ['Voci', viewVoci], documenti: ['Documenti', viewDocumenti], pensione: ['Pensione', viewPensione], profilo: ['Profilo', viewProfilo] };
+const TABS = { andamento: ['Andamento', (data) => viewAndamento(data, state.year, { h, card, stat, eur })], mese: ['Mese', viewMese], voci: ['Voci', viewVoci], documenti: ['Documenti', viewDocumenti], pensione: ['Pensione', viewPensione], dichiarazione: ['730', (data) => viewDichiarazione(data, state.year, { h, card, eur, dateIt, download, setCheck })], profilo: ['Profilo', viewProfilo] };
+
+function setCheck(key, value) {
+  save(async () => {
+    const profile = await db.getProfile();
+    await db.put('profile', { ...profile, checks: { ...profile.checks, [key]: value } });
+  }, 'Salvato.');
+}
 
 async function render() {
   say('');
