@@ -49,7 +49,7 @@ const card = (title, ...body) => h('section', {}, h('h2', {}, title), ...body);
 const empty = (emoji, text) => h('p', { className: 'empty' }, h('b', { 'aria-hidden': 'true' }, emoji), text);
 const CATEGORY_ICONS = { Affitto: '🏠', 'Bollette e telefono': '💡', 'Rata auto': '🚗', 'Assicurazione auto': '🛡️', Abbonamenti: '🔁', 'Banca e bolli': '🏦',
   'Spesa alimentare': '🛒', 'Bar e tabacchi': '☕', 'Ristoranti e tempo libero': '🍽️', 'Ricariche, pedaggi e soste': '🅿️', Sport: '⚽', Acquisti: '🛍️',
-  'Farmacia e benessere': '💊', Famiglia: '🧸', 'Manutenzione auto': '🔧', Viaggi: '✈️', 'Enti pubblici e scuola': '🏛️', Contanti: '💶', Altro: '📦', Salute: '🩺', 'Spese detraibili': '🧾' };
+  'Farmacia e benessere': '💊', Famiglia: '🧸', 'Manutenzione auto': '🔧', Viaggi: '✈️', 'Enti pubblici e scuola': '🏛️', Contanti: '💶', Altro: '📦', Salute: '🩺', 'Spese detraibili': '🧾', 'Altre categorie': '➕' };
 const stat = (label, value) => h('div', { className: 'stat' }, h('span', {}, label), h('strong', {}, value));
 const row = (label, control) => h('label', { className: 'row' }, h('span', {}, label), control);
 const select = (name, options, value) => h('select', { name },
@@ -146,9 +146,14 @@ function removeEntry(entry, entries) {
   save(async () => { for (const x of all) await db.remove('entries', x.id); }, all.length > 1 ? `Voci eliminate: ${all.length}.` : 'Voce eliminata.');
 }
 
+// Ultimo mese con dati veri: l'ultimo estratto conto, altrimenti il mese in corso. Le spese ripetute future non contano.
+function recordedUpTo(entries) {
+  const bank = entries.filter((e) => isBank(e) && e.date.startsWith(`${state.year}-`)).map((e) => Number(e.date.slice(5, 7)));
+  return bank.length ? Math.max(...bank) : state.year < today.getFullYear() ? 12 : today.getMonth() + 1;
+}
+
 function budgetCard(entries) {
-  const lastBank = entries.filter((e) => isBank(e) && e.date.startsWith(`${state.year}-`)).map((e) => Number(e.date.slice(5, 7)));
-  const upTo = lastBank.length ? Math.max(...lastBank) : state.year < today.getFullYear() ? 12 : today.getMonth() + 1;
+  const upTo = recordedUpTo(entries);
   const b = c.budget(entries, state.year, upTo);
   const groups = { fixed: 'Spese fisse', variable: 'Spese variabili', extra: 'Occasionali' };
   const m = b.months[state.month - 1];
@@ -263,8 +268,7 @@ const capText = (x) => x.level === 'over' ? `⚠ Superato di ${eur(-x.left)}`
 function capsCard(entries, profile) {
   const caps = profile.caps ?? {};
   const list = c.capStatus(entries, state.year, state.month, caps);
-  const lastBank = entries.filter((e) => isBank(e) && e.date.startsWith(`${state.year}-`)).map((e) => Number(e.date.slice(5, 7)));
-  const averages = new Map(c.budget(entries, state.year, lastBank.length ? Math.max(...lastBank) : 12).categories.map((x) => [x[0], x[2]]));
+  const averages = new Map(c.budget(entries, state.year, recordedUpTo(entries)).categories.map((x) => [x[0], x[2]]));
   const inputs = Object.entries(c.EXPENSES).map(([id, label]) => [id, label,
     h('input', { name: `cap-${id}`, inputMode: 'decimal', value: caps[id] ? (caps[id] / 100).toFixed(2).replace('.', ',') : '' })]);
   const submit = () => {
@@ -609,7 +613,7 @@ async function upgradePayslips({ entries, documents }) {
   }
 }
 
-const TABS = { andamento: ['Andamento', (data) => viewAndamento(data, state.year, { h, card, stat, eur })], mese: ['Mese', viewMese], voci: ['Voci', viewVoci], documenti: ['Documenti', viewDocumenti], pensione: ['Pensione', viewPensione], dichiarazione: ['730', (data) => viewDichiarazione(data, state.year, { h, card, eur, dateIt, download, setCheck, setVerify })], guida: ['Guida', (data) => viewGuida(data, state.year, { h, card, eur })], profilo: ['Profilo', viewProfilo] };
+const TABS = { andamento: ['Andamento', (data) => viewAndamento(data, state.year, { h, card, stat, eur, icons: CATEGORY_ICONS, upTo: recordedUpTo(data.entries) })], mese: ['Mese', viewMese], voci: ['Voci', viewVoci], documenti: ['Documenti', viewDocumenti], pensione: ['Pensione', viewPensione], dichiarazione: ['730', (data) => viewDichiarazione(data, state.year, { h, card, eur, dateIt, download, setCheck, setVerify })], guida: ['Guida', (data) => viewGuida(data, state.year, { h, card, eur })], profilo: ['Profilo', viewProfilo] };
 
 function setVerify(year, id, text) {
   const value = text.trim() === '' ? null : c.parseAmount(text);

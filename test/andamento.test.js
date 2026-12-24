@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { brackets, ral, trend, marginalRate } from '../app/js/calc.js';
+import { brackets, ral, trend, marginalRate, savings } from '../app/js/calc.js';
 
 test('scaglioni', () => {
   assert.deepEqual(brackets(3000000).map((b) => [b.amount, b.tax]), [[2800000, 644000], [200000, 66000], [0, 0]]);
@@ -21,4 +21,15 @@ test('andamento mensile', () => {
 test('prelievo effettivo sul prossimo euro', () => {
   assert.equal(Math.round(marginalRate(2400000) * 100), 32); // 23% + detrazione che cala
   assert.ok(marginalRate(3300000) > 0.5 && marginalRate(3300000) < 0.56);
+});
+
+const month = (income, out) => ({ income, out, left: income - out });
+
+test('risparmio: conta solo i mesi con uscite, fino al mese indicato', () => {
+  const months = [month(1000, 0), month(2000, 1500), month(1800, 2000), month(0, 0), month(500, 100)];
+  assert.deepEqual(savings(months, 4), { count: 2, income: 3800, out: 3500, left: 300 });
+});
+
+test('risparmio: senza uscite non c\'è nulla da mostrare', () => {
+  assert.deepEqual(savings([month(1000, 0)]), { count: 0, income: 0, out: 0, left: 0 });
 });

@@ -280,3 +280,9 @@ export function capStatus(entries, year, month, caps = {}) {
     return { id, label: EXPENSES[id], cap, spent, left: cap - spent, level: spent > cap ? 'over' : spent >= cap * 0.8 ? 'near' : 'ok' };
   }).sort((a, b) => b.spent / b.cap - a.spent / a.cap);
 }
+
+// Entrate, uscite e resto sui soli mesi con uscite registrate: gli altri gonfierebbero il risparmio.
+export function savings(months, upTo = 12) {
+  const counted = months.slice(0, upTo).filter((x) => x.out > 0);
+  return { count: counted.length, income: sum(counted, 'income'), out: sum(counted, 'out'), left: sum(counted, 'left') };
+}

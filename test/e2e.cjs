@@ -95,6 +95,8 @@ const mime = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css
   await expectMsg('Tetti salvati');
   await page.locator('.warn', { hasText: 'Tetto di spesa superato' }).waitFor();
   await page.screenshot({ path: process.env.SHOTT || '/dev/null', type: 'png', fullPage: true });
+  await tab('Andamento');
+  await page.getByText('Entrate e uscite', { exact: true }).waitFor();
   await tab('Guida');
   await page.getByText('Deduzione e detrazione').click();
   await page.getByText('Dove stanno i tuoi numeri').waitFor();

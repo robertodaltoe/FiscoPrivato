@@ -11,46 +11,65 @@ function svg(tag, attrs = {}, text) {
   return el;
 }
 
-// Grafico a 12 mesi con lettura del valore al tocco o al passaggio del mouse.
-function chart({ h }, { values, kind, label, limits = [] }) {
-  const top = Math.max(...values, ...limits.map((l) => l.value), 1) * 1.08;
+// Grafico a 12 mesi: una linea, oppure barre per una o più serie. Il valore si legge toccando un mese.
+function chart({ h }, { series, kind, label, limits = [], describe }) {
+  const all = series.flatMap((x) => x.values);
+  const top = Math.max(...all, ...limits.map((l) => l.value), 1) * 1.08;
   const step = (W - LEFT - RIGHT) / 12;
   const x = (i) => LEFT + step * (i + 0.5);
   const y = (v) => H - BOTTOM - (v / top) * (H - TOP - BOTTOM);
   const root = svg('svg', { viewBox: `0 0 ${W} ${H}`, class: 'chart', role: 'img', 'aria-label': label });
-  const unit = [1000, 2000, 5000, 10000, 20000, 50000].find((u) => top / 100 / u <= 4) ?? 100000;
+  const unit = [500, 1000, 2000, 5000, 10000, 20000, 50000].find((u) => top / 100 / u <= 4) ?? 100000;
   for (let v = 0; v <= top / 100; v += unit) {
     root.append(svg('line', { class: 'grid', x1: LEFT, x2: W - RIGHT, y1: y(v * 100), y2: y(v * 100) }),
-      svg('text', { x: LEFT - 4, y: y(v * 100) + 4, 'text-anchor': 'end' }, v >= 1000 ? `${v / 1000}k` : String(v)));
+      svg('text', { x: LEFT - 4, y: y(v * 100) + 4, 'text-anchor': 'end' }, v >= 1000 ? `${String(v / 1000).replace('.', ',')}k` : String(v)));
   }
-  SHORT.forEach((m, i) => root.append(svg('text', { x: x(i), y: H - 5, 'text-anchor': 'middle' }, m)));
+  const names = SHORT.map((m, i) => svg('text', { x: x(i), y: H - 5, 'text-anchor': 'middle' }, m));
+  root.append(...names);
   for (const l of limits) {
     root.append(svg('line', { class: 'limit', x1: LEFT, x2: W - RIGHT, y1: y(l.value), y2: y(l.value) }),
       svg('text', { x: LEFT + 4, y: y(l.value) - 3 }, l.text));
   }
+  const last = series[0].values.reduce((n, _, i) => (series.some((x) => x.values[i]) ? i : n), -1);
   if (kind === 'bar') {
-    values.forEach((v, i) => {
-      if (!v) return;
-      const w = step - 6, r = Math.min(4, y(0) - y(v)), x0 = x(i) - w / 2;
-      root.append(svg('path', { class: 'bar', d: `M${x0} ${y(0)}V${y(v) + r}q0 ${-r} ${r} ${-r}h${w - 2 * r}q${r} 0 ${r} ${r}V${y(0)}z` }));
-    });
-  } else {
-    const last = values.reduce((n, v, i) => (v ? i : n), -1);
-    const shown = values.slice(0, last + 1);
-    if (shown.length) {
-      root.append(svg('path', { class: 'series', d: shown.map((v, i) => `${i ? 'L' : 'M'}${x(i)} ${y(v)}`).join('') }),
-        svg('circle', { class: 'dot', cx: x(last), cy: y(shown[last]), r: 4 }));
-    }
+    const w = (step - 6 - 2 * (series.length - 1)) / series.length;
+    series.forEach((one, k) => one.values.forEach((v, i) => {
+      if (v <= 0) return;
+      const r = Math.min(3, y(0) - y(v), w / 2), x0 = LEFT + step * i + 3 + k * (w + 2);
+      root.append(svg('path', { class: `bar s${k + 1}`, d: `M${x0} ${y(0)}V${y(v) + r}q0 ${-r} ${r} ${-r}h${w - 2 * r}q${r} 0 ${r} ${r}V${y(0)}z` }));
+    }));
+  } else if (last >= 0) {
+    const shown = series[0].values.slice(0, last + 1);
+    root.append(svg('path', { class: 'series', d: shown.map((v, i) => `${i ? 'L' : 'M'}${x(i)} ${y(v)}`).join('') }),
+      svg('circle', { class: 'dot', cx: x(last), cy: y(shown[last]), r: 4 }));
   }
-  const readout = h('p', { className: 'readout' }, 'Tocca un mese per vedere il valore.');
-  values.forEach((v, i) => {
+  const readout = h('p', { className: 'readout' });
+  const show = (i) => {
+    readout.textContent = `${SHORT[i]}: ${describe ? describe(i) : c.formatEuro(series[0].values[i])}`;
+    names.forEach((n, j) => n.classList.toggle('on', i === j));
+  };
+  SHORT.forEach((_, i) => {
     const hit = svg('rect', { class: 'hit', x: LEFT + step * i, y: TOP, width: step, height: H - TOP });
-    const show = () => { readout.textContent = `${SHORT[i]}: ${c.formatEuro(v)}`; };
-    hit.addEventListener('pointerenter', show);
-    hit.addEventListener('click', show);
+    hit.addEventListener('pointerenter', () => show(i));
+    hit.addEventListener('click', () => show(i));
     root.append(hit);
   });
-  return h('div', {}, readout, root);
+  show(Math.max(last, 0));
+  return h('div', {}, series.length > 1 && h('p', { className: 'legend' }, series.map((one, k) => h('span', { className: `s${k + 1}` }, one.name))), readout, root);
+}
+
+// Il reddito sulla scala degli scaglioni, con le soglie segnate.
+function scale(income) {
+  const end = Math.max(6000000, income * 1.1);
+  const at = (v) => (v / end) * W;
+  const root = svg('svg', { class: 'scale', viewBox: `0 0 ${W} 44`, role: 'img', 'aria-label': `Reddito ${c.formatEuro(income)} sulla scala degli scaglioni IRPEF` });
+  root.append(svg('rect', { class: 'track', y: 8, width: W, height: 14, rx: 7 }),
+    svg('rect', { class: 'fill', y: 8, width: Math.max(14, at(income)), height: 14, rx: 7 }));
+  [[0, '23%'], [2800000, '33% da 28k'], [5000000, '43% da 50k']].forEach(([v, text], i) => {
+    if (i) root.append(svg('line', { class: 'limit', x1: at(v), x2: at(v), y1: 2, y2: 28 }));
+    root.append(svg('text', { x: i === 2 ? W : i ? at(v) + 3 : 0, y: 40, 'text-anchor': i === 2 ? 'end' : 'start' }, text));
+  });
+  return root;
 }
 
 export function meter(ratio) {
@@ -76,9 +95,11 @@ function addizionaliCard(entries, profile, year, income, partial, { h, card, sta
 }
 
 export function viewAndamento({ entries, profile }, year, ui) {
-  const { h, card, stat, eur } = ui;
+  const { h, card, stat, eur, icons, upTo } = ui;
   if (year !== c.RULES.year) return [card('Andamento', h('p', {}, `Le regole caricate valgono solo per il ${c.RULES.year}.`))];
   const months = c.trend(entries, year);
+  const budget = c.budget(entries, year, upTo);
+  const saved = c.savings(budget.months, upTo);
   const estimate = c.irpefEstimate(entries, year, profile);
   const income = estimate.missing ? months[11].taxable : estimate.income;
   const parts = c.brackets(income);
@@ -86,34 +107,57 @@ export function viewAndamento({ entries, profile }, year, ui) {
   const gross = parts.reduce((t, p) => t + p.tax, 0);
   const annual = c.ral(entries, year);
   const pct = (r) => `${Math.round(r * 100)}%`;
-  if (!income && !months.some((m) => m.net)) return [card('Andamento', h('p', {}, 'Importa i cedolini dalla scheda "Voci" per vedere i grafici.'))];
+  const paid = budget.months.filter((m) => m.income > 0);
+  if (!income && !budget.income && !budget.out) return [card('Andamento', h('p', {}, 'Importa i cedolini dalla scheda "Voci" per vedere i grafici.'))];
+
+  const top = budget.categories.slice(0, 6);
+  const rest = budget.categories.slice(6).reduce((t, x) => t + x[1], 0);
+  const rows = rest ? [...top, ['Altre categorie', rest, Math.round(rest / budget.counted)]] : top;
+  const max = Math.max(...rows.map((x) => x[1]), 1);
+
   return [
     card(`Il tuo ${year}`,
+      saved.count > 0 && h('div', { className: 'hero' }, h('span', {}, `Messo da parte in ${saved.count} ${saved.count === 1 ? 'mese' : 'mesi'}`),
+        h('strong', { className: saved.left < 0 ? 'bad-text' : 'good' }, eur(saved.left)),
+        saved.income > 0 && h('span', {}, `${pct(saved.left / saved.income)} delle entrate, in media ${eur(Math.round(saved.left / saved.count))} al mese`)),
       h('div', { className: 'stats' },
-        stat('RAL (stipendio fisso annuo)', annual ? eur(annual) : '—'),
-        stat('Reddito tassabile', eur(income)),
-        stat('Scaglione IRPEF', pct(current.rate)),
-        estimate.missing ? stat('Aliquota media lorda', income ? pct(gross / income) : '—') : stat('IRPEF dovuta / reddito', pct(estimate.net / income))),
-      h('p', { className: 'note' }, 'RAL: stipendio mensile per 13 più assegni fissi per 12, dall\'ultimo cedolino. Esclude progetti e arretrati.'),
-      income > 2000000 && h('p', {}, `Sul prossimo reddito in più paghi circa il ${pct(c.marginalRate(income))} di IRPEF, perché salendo calano anche le detrazioni.`)),
-    card('Reddito tassabile accumulato', chart(ui, { kind: 'line', label: 'Reddito tassabile accumulato mese per mese',
-      values: months.map((m) => m.taxable),
-      limits: [{ value: 2800000, text: '28.000: da qui 33%' }, ...(income > 4500000 ? [{ value: 5000000, text: '50.000: da qui 43%' }] : [])] })),
-    card('Netto incassato ogni mese', chart(ui, { kind: 'bar', label: 'Netto incassato mese per mese', values: months.map((m) => m.net) }),
-      h('p', { className: 'note' }, 'Stipendi, compensi della scuola e sportivi. Esclusi rimborsi spese e rimborso 730.'),
+        stat('Entrate dell\'anno', eur(budget.income)),
+        stat('Entrate medie al mese', paid.length ? eur(Math.round(budget.income / paid.length)) : '—'),
+        saved.count > 0 && stat('Uscite medie al mese', eur(Math.round(saved.out / saved.count)))),
+      saved.count > 0 && h('p', { className: 'note' }, 'Il risparmio conta solo i mesi in cui hai registrato uscite.')),
+
+    card('Entrate e uscite', chart(ui, { kind: 'bar', label: 'Entrate e uscite mese per mese',
+      series: [{ name: 'Entrate', values: budget.months.map((m) => m.income) }, { name: 'Uscite', values: budget.months.map((m, i) => (i < upTo ? m.out : 0)) }],
+      describe: (i) => { const m = budget.months[i]; return m.out && i < upTo ? `entrate ${eur(m.income)}, uscite ${eur(m.out)}, resto ${eur(m.left)}` : `entrate ${eur(m.income)}`; } }),
       h('details', {}, h('summary', {}, 'Vedi i numeri'),
-        h('table', {}, h('tr', {}, h('th', {}, 'Mese'), h('th', {}, 'Netto'), h('th', {}, 'Tassabile accumulato')),
-          months.map((m, i) => h('tr', {}, h('td', {}, SHORT[i]), h('td', {}, eur(m.net)), h('td', {}, eur(m.taxable))))))),
-    card('Quanto paghi su ogni scaglione',
-      parts.map((p) => h('div', {},
-        h('strong', {}, `${pct(p.rate)} · ${p.to === Infinity ? 'oltre 50.000 €' : `da ${eur(p.from)} a ${eur(p.to)}`}`),
-        h('div', {}, `${eur(p.amount)} di reddito → ${eur(p.tax)} di IRPEF`),
-        meter(p.amount / (p.to === Infinity ? Math.max(p.amount, 1) : p.to - p.from)))),
+        h('table', {}, h('tr', {}, h('th', {}, 'Mese'), h('th', {}, 'Entrate'), h('th', {}, 'Uscite'), h('th', {}, 'Resto')),
+          budget.months.map((m, i) => h('tr', {}, h('td', {}, SHORT[i]), h('td', {}, eur(m.income)), h('td', {}, i < upTo && m.out ? eur(m.out) : '—'), h('td', {}, i < upTo && m.out ? eur(m.left) : '—')))))),
+
+    rows.length > 0 && card('Dove vanno i soldi', h('ul', { className: 'cats' }, rows.map(([label, total, avg]) => h('li', {},
+      h('span', { className: 'icon', 'aria-hidden': 'true' }, icons[label] ?? '📦'),
+      h('span', {}, label, h('small', {}, `${eur(avg)} al mese`)),
+      h('span', { className: 'amount' }, eur(total)), meter(total / max))))),
+
+    income > 0 && card('La tua IRPEF',
+      h('div', { className: 'stats' },
+        stat('Reddito tassabile', eur(income)),
+        stat('Scaglione', pct(current.rate)),
+        estimate.missing ? stat('Aliquota media lorda', pct(gross / income)) : stat('IRPEF dovuta / reddito', pct(estimate.net / income)),
+        stat('RAL (stipendio fisso annuo)', annual ? eur(annual) : '—')),
+      scale(income),
+      h('p', {}, current.to === Infinity ? 'Sei nello scaglione più alto.'
+        : `Ti mancano ${eur(current.to - income)} di reddito per arrivare allo scaglione successivo.`,
+      income > 2000000 && ` Sul prossimo reddito in più paghi circa il ${pct(c.marginalRate(income))} di IRPEF, perché salendo calano anche le detrazioni.`),
       h('table', {},
-        h('tr', {}, h('td', {}, 'IRPEF lorda'), h('td', {}, eur(gross))),
+        parts.filter((p) => p.amount > 0).map((p) => h('tr', {}, h('td', {}, `${pct(p.rate)} su ${eur(p.amount)}`), h('td', {}, eur(p.tax)))),
+        h('tr', { className: 'total' }, h('td', {}, 'IRPEF lorda'), h('td', {}, eur(gross))),
         !estimate.missing && h('tr', {}, h('td', {}, 'Detrazioni'), h('td', {}, `- ${eur(gross - estimate.net)}`)),
-        !estimate.missing && h('tr', {}, h('td', {}, 'IRPEF dovuta'), h('td', {}, eur(estimate.net)))),
-      h('p', { className: 'note' }, 'Addizionali regionale e comunale escluse: sono qui sotto.')),
+        !estimate.missing && h('tr', { className: 'total' }, h('td', {}, 'IRPEF dovuta'), h('td', {}, eur(estimate.net)))),
+      h('p', { className: 'note' }, 'RAL: stipendio mensile per 13 più assegni fissi per 12, dall\'ultimo cedolino. Addizionali escluse: sono qui sotto.')),
+
+    income > 0 && card('Reddito tassabile accumulato', chart(ui, { kind: 'line', label: 'Reddito tassabile accumulato mese per mese',
+      series: [{ values: months.map((m) => m.taxable) }],
+      limits: [{ value: 2800000, text: '28.000: da qui 33%' }, ...(income > 4500000 ? [{ value: 5000000, text: '50.000: da qui 43%' }] : [])] })),
     addizionaliCard(entries, profile, year, income, estimate.missing, ui),
-  ];
+  ].filter(Boolean);
 }

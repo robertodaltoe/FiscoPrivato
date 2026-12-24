@@ -81,7 +81,7 @@ nav .sheet button{flex-direction:row;justify-content:flex-start;gap:12px;font-si
 .list li>div{min-width:0;overflow-wrap:anywhere}
 .list select{display:block;max-width:100%;margin-top:.4rem}
 table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}td,th{text-align:right;padding:9px 0;border-top:1px solid var(--line)}td+td,th+th{padding-left:8px}td:first-child,th:first-child{text-align:left}
-tr:first-child>*{border-top:0}th{font-size:.8rem;color:var(--mute);font-weight:600}
+tr:first-child>*{border-top:0}tr.total{font-weight:700}th{font-size:.8rem;color:var(--mute);font-weight:600}
 .warn{background:var(--warn-bg);border:1px solid var(--warn-line);border-radius:14px;padding:12px 14px}
 ul{padding-left:20px}ul li{margin-bottom:6px}.list li,.cats li{margin:0}
 ol{padding-left:20px}ol li{margin-bottom:10px}ol p{margin:2px 0}
@@ -101,6 +101,12 @@ a{color:var(--accent)}
 .chart .bar{fill:var(--series)}.chart .hit{fill:transparent}
 .readout{color:var(--mute);font-size:.9rem;margin:0 0 8px;min-height:1.4em}
 .meter{width:100%;height:10px;display:block;margin:6px 0 14px;border-radius:99px;overflow:hidden}.meter .track{fill:var(--line)}.meter .fill{fill:var(--series)}.meter.over .fill{fill:var(--bad)}
+:root{--series2:#f47230}@media (prefers-color-scheme:dark){:root{--series2:#e76624}}
+.chart .bar.s2{fill:var(--series2)}.chart text.on{fill:var(--fg);font-weight:700}
+.legend{display:flex;gap:16px;font-size:.85rem;margin:0 0 6px}.legend span{display:flex;align-items:center;gap:6px}
+.legend span::before{content:'';width:10px;height:10px;border-radius:3px;background:var(--series)}.legend .s2::before{background:var(--series2)}
+.scale{width:100%;height:auto;display:block;margin-top:14px}.scale .track{fill:var(--line)}.scale .fill{fill:var(--series)}.scale .limit{stroke:var(--mute);stroke-width:1.5}.scale text{fill:var(--mute);font-size:11px}
+.cats small{display:block;color:var(--mute);font-size:.75rem}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 .list li>button,.list li>span>button{flex:none;white-space:nowrap}
 .list li>div{flex:1}
