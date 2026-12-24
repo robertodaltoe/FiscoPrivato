@@ -17,6 +17,7 @@ const FIELDS = {
   refund: { label: 'Rimborso spese dalla scuola', amounts: { amount: 'Importo rimborsato' } },
   health: { label: 'Spesa sanitaria', amounts: { amount: 'Importo' } },
   other: { label: 'Altra spesa detraibile', amounts: { amount: 'Importo' } },
+  expense: { label: 'Uscita di casa', amounts: { amount: 'Importo' } },
 };
 
 const today = new Date();
@@ -66,6 +67,7 @@ function viewMese({ entries, profile }) {
   month.addEventListener('change', () => { state.month = Number(month.value); render(); });
   return [
     card('Mese', month, stats(m)),
+    budgetCard(entries),
     card(`Totale ${state.year}`, stats(y)),
     card('Cose da sapere',
       h('ul', {},
@@ -120,6 +122,26 @@ function saldoCard(entries, profile) {
     h('p', { className: 'note' }, 'Vale se non hai altri redditi tassati oltre a quelli registrati. Non comprende addizionali e arretrati di anni precedenti. NoiPA può trattenere parte della differenza con il conguaglio di inizio anno: in quel caso aggiorna caricando quel cedolino, e il dato definitivo resta la Certificazione Unica.'));
 }
 
+function removeEntry(entry, entries) {
+  if (!confirm('Eliminare questa voce?')) return;
+  const next = entry.series ? entries.filter((x) => x.series === entry.series && x.date > entry.date) : [];
+  const all = next.length && confirm(`Eliminare anche le ${next.length} ripetizioni nei mesi successivi?`) ? [entry, ...next] : [entry];
+  save(async () => { for (const x of all) await db.remove('entries', x.id); }, all.length > 1 ? `Voci eliminate: ${all.length}.` : 'Voce eliminata.');
+}
+
+function budgetCard(entries) {
+  const b = c.budget(entries, state.year);
+  const m = b.months[state.month - 1];
+  return card(`Bilancio di ${MONTHS[state.month - 1].toLowerCase()}`,
+    h('div', { className: 'stats' }, stat('Entrate', eur(m.income)), stat('Uscite registrate', eur(m.out)), stat('Rimanenza', eur(m.left))),
+    m.byCategory.length > 0 && h('table', {}, m.byCategory.map(([label, v]) => h('tr', {}, h('td', {}, label), h('td', {}, eur(v))))),
+    b.out === 0 && h('p', { className: 'note' }, 'Aggiungi affitto, bollette e spese da "Voci", tipo "Uscita di casa".'),
+    b.out > 0 && h('details', {}, h('summary', {}, `Tutto il ${state.year}`), h('table', {},
+      h('tr', {}, h('th', {}, 'Mese'), h('th', {}, 'Entrate'), h('th', {}, 'Uscite'), h('th', {}, 'Resto')),
+      b.months.map((x, i) => h('tr', {}, h('td', {}, MONTHS[i].slice(0, 3)), h('td', {}, eur(x.income)), h('td', {}, eur(x.out)), h('td', {}, eur(x.left)))),
+      h('tr', {}, h('th', {}, 'Totale'), h('th', {}, eur(b.income)), h('th', {}, eur(b.out)), h('th', {}, eur(b.left))))));
+}
+
 function viewVoci({ entries }) {
   const type = select('type', Object.entries(FIELDS).map(([k, f]) => [k, f.label]), state.entryType);
   type.addEventListener('change', () => { state.entryType = type.value; render(); });
@@ -137,10 +159,19 @@ function viewVoci({ entries }) {
     if (state.entryType === 'school') entry.included = data.has('included');
     if (state.entryType === 'health') { entry.traceable = data.has('traceable'); entry.exempt = data.has('exempt'); }
     if (state.entryType === 'other') { entry.category = data.get('category'); entry.traceable = data.has('traceable'); }
+    if (state.entryType === 'expense') entry.category = data.get('category');
+    if (state.entryType === 'expense' && data.has('repeat')) {
+      const series = entry.id;
+      const dates = c.repeatMonthly(entry.date);
+      return save(async () => {
+        for (const date of dates) await db.put('entries', { ...entry, id: crypto.randomUUID(), series, date });
+      }, `Voce salvata in ${dates.length} mesi.`);
+    }
     save(() => db.put('entries', entry), 'Voce salvata.');
   } },
     row('Tipo', type),
     state.entryType === 'other' && row('Categoria', select('category', Object.entries(c.OTHER).map(([k, r]) => [k, r.label]))),
+    state.entryType === 'expense' && row('Categoria', select('category', Object.entries(c.EXPENSES))),
     row(state.entryType === 'payslip' ? 'Data di pagamento' : 'Data', h('input', { type: 'date', name: 'date', required: true })),
     Object.entries(f.amounts).map(([k, label]) => row(label, h('input', { name: k, inputMode: 'decimal', placeholder: '0,00' }))),
     state.entryType === 'health' && [
@@ -150,6 +181,10 @@ function viewVoci({ entries }) {
     state.entryType === 'other' && [
       h('label', { className: 'check' }, h('input', { type: 'checkbox', name: 'traceable', checked: true }), ' Pagata con carta, bancomat o bonifico'),
       h('p', { className: 'note' }, 'Limiti e percentuali sono applicati dall\'app. Non registrare le spese già rimborsate.'),
+    ],
+    state.entryType === 'expense' && [
+      h('label', { className: 'check' }, h('input', { type: 'checkbox', name: 'repeat' }), ' Ripeti ogni mese fino a dicembre'),
+      h('p', { className: 'note' }, 'Registra solo la parte che paghi tu. Le spese sanitarie e detraibili hanno il loro tipo: non inserirle anche qui.'),
     ],
     state.entryType === 'school' && [
       h('label', { className: 'check' }, h('input', { type: 'checkbox', name: 'included' }), ' Già compreso nei totali di un cedolino NoiPA'),
@@ -167,9 +202,9 @@ function viewVoci({ entries }) {
     card('Importa cedolini (NoiPA e scuola)', row('Scegli uno o più PDF', slips), preview),
     card('Nuova voce', form),
     card(`Voci ${state.year}`, list.length ? h('ul', { className: 'list' }, list.map((e) => h('li', {},
-      h('div', {}, h('strong', {}, `${dateIt(e.date)} · ${e.type === 'other' ? c.OTHER[e.category].label : FIELDS[e.type].label}`), h('br'),
+      h('div', {}, h('strong', {}, `${dateIt(e.date)} · ${e.type === 'other' ? c.OTHER[e.category].label : e.type === 'expense' ? c.EXPENSES[e.category] : FIELDS[e.type].label}`), h('br'),
         e.type === 'payslip' ? `Netto ${eur(e.net)} · lordo ${eur(e.gross)}` : eur(e.amount), e.note ? ` · ${e.note}` : ''),
-      h('button', { className: 'ghost', onclick: () => confirm('Eliminare questa voce?') && save(() => db.remove('entries', e.id), 'Voce eliminata.') }, 'Elimina'),
+      h('button', { className: 'ghost', onclick: () => removeEntry(e, entries) }, 'Elimina'),
     ))) : h('p', {}, 'Ancora nessuna voce per questo anno.')),
   ];
 }

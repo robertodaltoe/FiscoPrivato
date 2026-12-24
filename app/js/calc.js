@@ -112,6 +112,28 @@ export function simulatePension({ montante, annual, birthYear, age, growth }) {
   return { montante: total, yearly, monthly: Math.round(yearly / 13), year: birthYear + age };
 }
 
+// Bilancio di casa: non entra nei calcoli fiscali.
+export const EXPENSES = { rent: 'Affitto', bills: 'Bollette e telefono', food: 'Spesa alimentare', transport: 'Auto e trasporti', child: 'Famiglia', leisure: 'Tempo libero', misc: 'Altro' };
+
+export function repeatMonthly(date) {
+  const [y, m, d] = date.split('-').map(Number);
+  const later = Array.from({ length: 12 - m }, (_, i) => `${y}-${String(m + i + 1).padStart(2, '0')}-${String(Math.min(d, 28)).padStart(2, '0')}`);
+  return [date, ...later];
+}
+
+export function budget(entries, year) {
+  const groups = [...Object.entries(EXPENSES).map(([id, label]) => [label, (e) => e.type === 'expense' && e.category === id]),
+    ['Salute', (e) => e.type === 'health'], ['Spese detraibili', (e) => e.type === 'other']];
+  const months = Array.from({ length: 12 }, (_, i) => {
+    const of = entries.filter((e) => e.date.startsWith(`${year}-${String(i + 1).padStart(2, '0')}-`));
+    const byCategory = groups.map(([label, is]) => [label, sum(of.filter(is), 'amount')]).filter(([, v]) => v > 0);
+    const income = summarize(of).income;
+    const out = byCategory.reduce((t, [, v]) => t + v, 0);
+    return { income, out, left: income - out, byCategory };
+  });
+  return { months, income: sum(months, 'income'), out: sum(months, 'out'), left: sum(months, 'left') };
+}
+
 export function sportStatus(entries, year) {
   const total = sum(inYear(entries, year, 'sport'), 'amount');
   const { inps, irpef } = RULES.sport;
