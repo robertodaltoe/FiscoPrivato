@@ -68,3 +68,8 @@ test('file di regole: accetta solo categorie note', () => {
   assert.throws(() => parseRules('ciao'), /regole/);
   assert.throws(() => parseRules('{"bankRules":{}}'), /regole/);
 });
+
+test('"OpenAir" non è OpenAI', () => {
+  assert.equal(categorize('PRESSO PAYPAL *OPENAI *CHATGPT', 'OPENAI CHATGPT'), 'subs');
+  assert.notEqual(categorize('PRESSO BAR OPENAIR', 'BAR OPENAIR'), 'subs');
+});
