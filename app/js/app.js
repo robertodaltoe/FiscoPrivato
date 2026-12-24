@@ -1,6 +1,7 @@
 import * as c from './calc.js';
 import * as db from './store.js';
 import { viewAndamento } from './andamento.js';
+import { monthlyReminder } from './scadenze.js';
 import { viewDichiarazione } from './dichiarazione.js';
 import { viewGuida } from './guida.js';
 import { parseEstratto, summarizeEstratto, baseUntil } from './estratto.js';
@@ -77,7 +78,9 @@ function viewMese({ entries, profile }) {
         other.rows.length > 0 && h('li', {}, `Altre spese detraibili: detrazione stimata ${eur(other.deduction)}.`),
         other.excluded > 0 && h('li', {}, `Altre spese per ${eur(other.excluded)} senza pagamento tracciabile: non si detraggono.`),
         duplicated(entries) && h('li', {}, 'Attenzione: in qualche mese ci sono sia un cedolino NoiPA sia uno inserito a mano. Controlla in "Voci" di non contarlo due volte.'),
-      )),
+      ),
+      h('button', { className: 'ghost', onclick: () => download(new Blob([monthlyReminder(new Date().toLocaleDateString('sv'))], { type: 'text/calendar' }), 'promemoria-mensile.ics') }, 'Promemoria mensile nel calendario'),
+      h('p', { className: 'note' }, 'Apri il file scaricato con Calendario, una volta sola: ti avvisa il 27 di ogni mese.')),
     saldoCard(entries, profile),
   ];
 }
@@ -285,6 +288,29 @@ function estrattoCards(inps, months) {
   ];
 }
 
+function simulationCard(profile) {
+  if (!profile.inps) return card('Simulazione della pensione', h('p', {}, 'Carica l\'estratto conto INPS in XML per avere una stima.'));
+  const start = c.simulationInput(profile.inps);
+  const birth = h('input', { inputMode: 'numeric', value: profile.birthYear ?? '', placeholder: 'es. 1980', onchange: () => {
+    const year = Number(birth.value);
+    if (!(year >= 1950 && year <= 2010)) return say('Scrivi l\'anno di nascita, per esempio 1980.', true);
+    save(async () => db.put('profile', { ...(await db.getProfile()), birthYear: year }), 'Salvato.');
+  } });
+  const ready = profile.birthYear && start.annual != null;
+  const rates = [0, 0.005, 0.01];
+  return card('Simulazione della pensione',
+    h('p', { className: 'warn' }, 'È un ordine di grandezza, non una previsione: mancano decenni e le regole cambieranno.'),
+    row('Anno di nascita', birth),
+    start.annual == null && h('p', {}, 'Nell\'estratto non c\'è un anno completo di stipendio.'),
+    ready && h('p', {}, 'Lordo al mese, per 13 mensilità, in euro di oggi:'),
+    ready && h('table', {},
+      h('tr', {}, h('th', {}, 'Età di uscita'), rates.map((r) => h('th', {}, `+${String(r * 100).replace('.', ',')}%`))),
+      [67, 69, 71].map((age) => h('tr', {}, h('td', {}, `${age} anni (${profile.birthYear + age})`),
+        rates.map((growth) => h('td', {}, eur(c.simulatePension({ ...start, birthYear: profile.birthYear, age, growth }).monthly).replace(/,\d\d/, '')))))),
+    ready && h('p', { className: 'note' }, `Le colonne sono la rivalutazione del montante oltre l'inflazione ogni anno. Partenza: ${eur(start.montante)} accreditati finora, poi ${eur(start.annual)} l'anno (come nel ${start.year}), senza aumenti di stipendio. Coefficienti 2027-2028, che in futuro probabilmente caleranno. Non comprende Espero, altri lavori e futuri contributi sportivi. L'IRPEF va ancora tolta.`),
+    ready && h('p', { className: 'note' }, 'L\'età per la pensione di vecchiaia è 67 anni e 1 mese nel 2027 e sale con la speranza di vita: per chi è giovane oggi sarà probabilmente più alta di 67.'));
+}
+
 function viewPensione({ entries, profile }) {
   const p = c.pension(entries, state.year);
   const saved = profile.inpsBase?.[state.year];
@@ -312,6 +338,7 @@ function viewPensione({ entries, profile }) {
       h('p', {}, 'Sul sito INPS, con SPID o CIE, apri l\'estratto conto contributivo, scaricalo in formato XML e caricalo qui.'),
       row('File XML', h('input', { type: 'file', accept: '.xml,text/xml,application/xml', onchange: (ev) => importEstratto(ev.target.files[0]) }))),
     ...estrattoCards(profile.inps, p.months),
+    simulationCard(profile),
     !profile.inps && card('Confronto scritto a mano',
       h('p', {}, `Senza il file, scrivi qui la retribuzione imponibile del ${state.year} che leggi nell'estratto.`),
       row('Imponibile nell\'estratto', input), compare,

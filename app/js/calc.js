@@ -88,6 +88,30 @@ export function checkRows(entries, year, profile = {}, yours = {}) {
   });
 }
 
+// Coefficienti di trasformazione 2027-2028 (decreto 16 ottobre 2026), in percentuale per età.
+export const COEFFICIENTS = { 64: 5.009, 67: 5.514, 69: 5.914, 71: 6.382 };
+
+// Punto di partenza: 33% delle retribuzioni della scuola fino a oggi (senza rivalutazione) più la Gestione Separata.
+export function simulationInput(inps) {
+  const full = inps.public.filter((r) => r.to.endsWith('-12-31')).map((r) => Number(r.from.slice(0, 4)));
+  const year = full.length ? Math.max(...full) : null;
+  const pay = (list) => list.reduce((t, r) => t + r.pay, 0);
+  return {
+    montante: Math.round(pay(inps.public) * 0.33) + inps.separata,
+    annual: year == null ? null : Math.round(pay(inps.public.filter((r) => r.from.startsWith(String(year)))) * 0.33),
+    year,
+  };
+}
+
+// Valori in euro di oggi: growth è la crescita oltre l'inflazione. Si conta da fine 2026 a metà dell'anno di uscita.
+export function simulatePension({ montante, annual, birthYear, age, growth }) {
+  const years = Math.max(0, birthYear + age + 0.5 - 2026.75);
+  const factor = (1 + growth) ** years;
+  const total = Math.round(montante * factor + annual * (growth ? (factor - 1) / growth : years));
+  const yearly = Math.round(total * COEFFICIENTS[age] / 100);
+  return { montante: total, yearly, monthly: Math.round(yearly / 13), year: birthYear + age };
+}
+
 export function sportStatus(entries, year) {
   const total = sum(inYear(entries, year, 'sport'), 'amount');
   const { inps, irpef } = RULES.sport;

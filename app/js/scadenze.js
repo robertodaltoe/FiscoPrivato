@@ -20,6 +20,16 @@ function fold(line) {
   return out + current;
 }
 
+// Il 27 di ogni mese, dopo lo stipendio.
+export function monthlyReminder(today) {
+  const [y, m, d] = today.split('-').map(Number);
+  const first = new Date(Date.UTC(y, m - 1 + (d > 27 ? 1 : 0), 27)).toISOString().slice(0, 10).replaceAll('-', '');
+  return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//fisco-app//IT', 'BEGIN:VEVENT', 'UID:mensile@fisco-app', `DTSTAMP:${first}T000000Z`,
+    `DTSTART;VALUE=DATE:${first}`, 'RRULE:FREQ=MONTHLY', 'SUMMARY:Fisco: cedolino e backup',
+    fold(`DESCRIPTION:${escapeText('Importa il cedolino, aggiungi le spese detraibili e crea il backup.')}`),
+    'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:Fisco: cedolino e backup', 'TRIGGER:PT18H', 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n') + '\r\n';
+}
+
 export function toIcs(events) {
   const day = (d) => d.replaceAll('-', '');
   const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//fisco-app//IT'];
