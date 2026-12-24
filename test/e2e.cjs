@@ -26,7 +26,11 @@ const mime = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
   page.on('dialog', (d) => d.accept());
   await page.goto(url);
-  const tab = (n) => page.locator('nav').getByRole('button', { name: n }).click();
+  const tab = async (n) => {
+    const b = page.locator('nav').getByRole('button', { name: n, exact: true });
+    if (!(await b.isVisible())) await page.locator('nav').getByRole('button', { name: 'Altro' }).click();
+    await b.click();
+  };
   const msg = () => page.locator('#msg');
   const expectMsg = (t) => page.locator('#msg', { hasText: t }).waitFor({ timeout: 5000 });
 

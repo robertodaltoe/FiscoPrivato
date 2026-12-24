@@ -22,7 +22,7 @@ const FIELDS = {
 };
 
 const today = new Date();
-const state = { tab: 'andamento', year: 2026, month: today.getFullYear() === 2026 ? today.getMonth() + 1 : 12, entryType: 'payslip' };
+const state = { tab: 'mese', year: 2026, month: today.getFullYear() === 2026 ? today.getMonth() + 1 : 12, entryType: 'payslip' };
 
 // Tutto il testo passa da textContent: niente HTML costruito con i dati.
 function h(tag, props = {}, ...children) {
@@ -35,10 +35,21 @@ function h(tag, props = {}, ...children) {
   el.append(...children.flat().filter((x) => x != null && x !== false));
   return el;
 }
-const say = (text, bad = false) => { const m = document.getElementById('msg'); m.textContent = text; m.className = bad ? 'bad' : ''; };
+let msgTimer;
+const say = (text, bad = false) => {
+  const m = document.getElementById('msg');
+  m.textContent = text;
+  m.className = bad ? 'bad' : '';
+  clearTimeout(msgTimer);
+  if (!bad && !text.endsWith('…')) msgTimer = setTimeout(() => { m.textContent = ''; }, 4000);
+};
 const eur = c.formatEuro;
 const isBank = (e) => e.id.startsWith('banca-');
 const card = (title, ...body) => h('section', {}, h('h2', {}, title), ...body);
+const empty = (emoji, text) => h('p', { className: 'empty' }, h('b', { 'aria-hidden': 'true' }, emoji), text);
+const CATEGORY_ICONS = { Affitto: '🏠', 'Bollette e telefono': '💡', 'Rata auto': '🚗', 'Assicurazione auto': '🛡️', Abbonamenti: '🔁', 'Banca e bolli': '🏦',
+  'Spesa alimentare': '🛒', 'Bar e tabacchi': '☕', 'Ristoranti e tempo libero': '🍽️', 'Ricariche, pedaggi e soste': '🅿️', Sport: '⚽', Acquisti: '🛍️',
+  'Farmacia e benessere': '💊', Famiglia: '🧸', 'Manutenzione auto': '🔧', Viaggi: '✈️', 'Enti pubblici e scuola': '🏛️', Contanti: '💶', Altro: '📦', Salute: '🩺', 'Spese detraibili': '🧾' };
 const stat = (label, value) => h('div', { className: 'stat' }, h('span', {}, label), h('strong', {}, value));
 const row = (label, control) => h('label', { className: 'row' }, h('span', {}, label), control);
 const select = (name, options, value) => h('select', { name },
@@ -67,10 +78,13 @@ function viewMese({ entries, profile }) {
     stat('IRPEF e addizionali trattenute', eur(s.tax)), stat('Contributi previdenziali', eur(s.inps)));
   const month = select('month', MONTHS.map((t, i) => [i + 1, t]), state.month);
   month.addEventListener('change', () => { state.month = Number(month.value); render(); });
+  const step = (delta, sign, label) => h('button', { 'aria-label': label, disabled: state.month + delta < 1 || state.month + delta > 12,
+    onclick: () => { state.month += delta; render(); } }, sign);
   return [
-    card('Mese', month, stats(m)),
+    h('div', { className: 'stepper' }, step(-1, '‹', 'Mese precedente'), month, step(1, '›', 'Mese successivo')),
     budgetCard(entries),
     capsCard(entries, profile),
+    card(`Busta paga e tasse di ${MONTHS[state.month - 1].toLowerCase()}`, stats(m)),
     card(`Totale ${state.year}`, stats(y)),
     card('Cose da sapere',
       h('ul', {},
@@ -138,10 +152,13 @@ function budgetCard(entries) {
   const b = c.budget(entries, state.year, upTo);
   const groups = { fixed: 'Spese fisse', variable: 'Spese variabili', extra: 'Occasionali' };
   const m = b.months[state.month - 1];
+  const max = Math.max(...m.byCategory.map(([, v]) => v), 1);
   return card(`Bilancio di ${MONTHS[state.month - 1].toLowerCase()}`,
-    h('div', { className: 'stats' }, stat('Entrate', eur(m.income)), stat('Uscite registrate', eur(m.out)), stat('Rimanenza', eur(m.left))),
-    m.byCategory.length > 0 && h('table', {}, m.byCategory.map(([label, v]) => h('tr', {}, h('td', {}, label), h('td', {}, eur(v))))),
-    b.out === 0 && h('p', { className: 'note' }, 'Importa l\'estratto conto da "Voci", oppure aggiungi le spese con il tipo "Uscita di casa".'),
+    h('div', { className: 'hero' }, h('span', {}, 'Rimanenza'), h('strong', { className: m.left < 0 ? 'bad-text' : 'good' }, eur(m.left))),
+    h('div', { className: 'stats' }, stat('Entrate', eur(m.income)), stat('Uscite registrate', eur(m.out))),
+    m.byCategory.length > 0 && h('ul', { className: 'cats' }, [...m.byCategory].sort((x, y) => y[1] - x[1]).map(([label, v]) => h('li', {},
+      h('span', { className: 'icon', 'aria-hidden': 'true' }, CATEGORY_ICONS[label] ?? '📦'), h('span', {}, label), h('span', { className: 'amount' }, eur(v)), meter(v / max)))),
+    b.out === 0 && empty('🧾', 'Importa l\'estratto conto da "Voci", oppure aggiungi le spese con il tipo "Uscita di casa".'),
     b.counted > 0 && h('details', {}, h('summary', {}, `Spese ricorrenti: media di ${b.counted} ${b.counted === 1 ? 'mese' : 'mesi'}`),
       Object.entries(groups).map(([g, title]) => {
         const list = b.categories.filter((x) => x[3] === g);
@@ -224,16 +241,16 @@ function viewVoci({ entries }) {
     for (const e of entries.filter(isBank)) if (rules[e.note]) await db.put('entries', { ...e, category: rules[e.note] });
   }, 'Regole caricate.'));
   return [
+    card('Nuova voce', form),
     card('Importa cedolini (NoiPA e scuola)', row('Scegli uno o più PDF', slips), preview),
     card('Importa estratto conto (ING)', row('Scegli uno o più PDF', statements), bankPreview,
       h('details', {}, h('summary', {}, 'Ho un file di regole'), row('File JSON', rulesFile)),
       h('p', { className: 'note' }, 'Il file è letto solo su questo dispositivo. Si importano le uscite: le entrate vengono dai cedolini e dalle voci che registri.')),
-    card('Nuova voce', form),
     card(`Voci ${state.year}`, list.length ? h('ul', { className: 'list' }, list.map((e) => h('li', {},
       h('div', {}, h('strong', {}, `${dateIt(e.date)} · ${e.type === 'other' ? c.OTHER[e.category].label : e.type === 'expense' ? c.EXPENSES[e.category] : FIELDS[e.type].label}`), h('br'),
         e.type === 'payslip' ? `Netto ${eur(e.net)} · lordo ${eur(e.gross)}` : eur(e.amount), e.note ? ` · ${e.note}` : ''),
       h('button', { className: 'ghost', onclick: () => removeEntry(e, entries) }, 'Elimina'),
-    ))) : h('p', {}, 'Ancora nessuna voce per questo anno.')),
+    ))) : empty('✍️', 'Ancora nessuna voce per questo anno.')),
     movementsCard(entries),
   ].filter(Boolean);
 }
@@ -265,7 +282,7 @@ function capsCard(entries, profile) {
     list.map((x) => {
       const bar = meter(x.spent / x.cap);
       if (x.level === 'over') bar.classList.add('over');
-      return h('div', { className: 'cap' }, h('strong', {}, x.label), h('br'),
+      return h('div', { className: 'cap' }, h('strong', {}, `${CATEGORY_ICONS[x.label] ?? ''} ${x.label}`), h('br'),
         `${eur(x.spent)} di ${eur(x.cap)} · ${capText(x)}`, bar);
     }),
     !list.length && h('p', { className: 'note' }, 'Nessun tetto impostato: scegli quanto vuoi spendere al mese per categoria.'),
@@ -427,7 +444,7 @@ function viewDocumenti({ documents }) {
       h('span', {},
         h('button', { className: 'ghost', onclick: () => download(new Blob([d.bytes], { type: 'application/octet-stream' }), d.name) }, 'Scarica'),
         h('button', { className: 'ghost', onclick: () => confirm('Eliminare questo documento?') && save(() => db.remove('documents', d.id), 'Documento eliminato.') }, 'Elimina')),
-    ))) : h('p', {}, 'Ancora nessun documento per questo anno.')),
+    ))) : empty('🗂️', 'Ancora nessun documento per questo anno.')),
   ];
 }
 
@@ -610,12 +627,52 @@ function setCheck(key, value) {
   }, 'Salvato.');
 }
 
+const ICONS = {
+  mese: 'M4 6h16v14H4zM4 10h16M8 3v5M16 3v5',
+  andamento: 'M4 20h16M7 16v-4M12 16V6M17 16v-7',
+  voci: 'M12 5v14M5 12h14',
+  documenti: 'M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h6',
+  pensione: 'M12 3l8 4H4zM6 10v7M12 10v7M18 10v7M4 21h16',
+  dichiarazione: 'M5 4h14v17H5zM9 4V3h6v1M8 12l3 3 5-6',
+  guida: 'M12 6C9 4 6 4 3 5v14c3-1 6-1 9 1 3-2 6-2 9-1V5c-3-1-6-1-9 1zM12 6v14',
+  profilo: 'M12 12a4 4 0 100-8 4 4 0 000 8zM4 21c0-4 4-6 8-6s8 2 8 6',
+  altro: 'M5 12h.01M12 12h.01M19 12h.01',
+};
+const MAIN_TABS = ['mese', 'andamento', 'voci', 'documenti'];
+
+function icon(name) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const root = document.createElementNS(ns, 'svg');
+  root.setAttribute('viewBox', '0 0 24 24');
+  root.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS(ns, 'path');
+  path.setAttribute('d', ICONS[name]);
+  if (name === 'altro') path.setAttribute('stroke-width', '3');
+  root.append(path);
+  return root;
+}
+
+// Quattro schede principali in barra; le altre stanno sotto "Altro".
+function renderTabs() {
+  const button = (k) => h('button', { className: k === state.tab ? 'on' : '', 'aria-current': k === state.tab ? 'page' : 'false',
+    onclick: () => { state.tab = k; render(); window.scrollTo(0, 0); } }, icon(k), TABS[k][0]);
+  const others = Object.keys(TABS).filter((k) => !MAIN_TABS.includes(k));
+  const sheet = h('div', { className: 'sheet', hidden: true }, others.map(button));
+  const more = h('button', { className: others.includes(state.tab) ? 'more on' : 'more', 'aria-expanded': 'false',
+    onclick: () => { sheet.hidden = !sheet.hidden; more.setAttribute('aria-expanded', String(!sheet.hidden)); } }, icon('altro'), 'Altro');
+  document.getElementById('tabs').replaceChildren(...MAIN_TABS.map(button), more, sheet);
+}
+
+document.addEventListener('click', (ev) => {
+  const sheet = document.querySelector('nav .sheet');
+  if (sheet && !sheet.hidden && !ev.target.closest('nav')) sheet.hidden = true;
+});
+
 async function render() {
   say('');
   const data = await db.dump();
   await upgradePayslips(data);
-  document.getElementById('tabs').replaceChildren(...Object.entries(TABS).map(([k, [label]]) =>
-    h('button', { className: k === state.tab ? 'on' : '', onclick: () => { state.tab = k; render(); } }, label)));
+  renderTabs();
   const last = Number(localStorage.getItem('lastBackup'));
   const stale = (data.entries.length || data.documents.length) && Date.now() - last > 30 * 864e5;
   document.getElementById('view').replaceChildren(
