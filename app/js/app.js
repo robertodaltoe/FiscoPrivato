@@ -1,6 +1,6 @@
 import * as c from './calc.js';
 import * as db from './store.js';
-import { viewAndamento } from './andamento.js';
+import { viewAndamento, meter } from './andamento.js';
 import { monthlyReminder } from './scadenze.js';
 import { viewDichiarazione } from './dichiarazione.js';
 import { viewGuida } from './guida.js';
@@ -70,6 +70,7 @@ function viewMese({ entries, profile }) {
   return [
     card('Mese', month, stats(m)),
     budgetCard(entries),
+    capsCard(entries, profile),
     card(`Totale ${state.year}`, stats(y)),
     card('Cose da sapere',
       h('ul', {},
@@ -238,6 +239,48 @@ function viewVoci({ entries }) {
 }
 
 const categoryOptions = Object.entries(c.EXPENSES);
+
+const capText = (x) => x.level === 'over' ? `⚠ Superato di ${eur(-x.left)}`
+  : x.level === 'near' ? `⚠ Quasi al limite: restano ${eur(x.left)}` : `Restano ${eur(x.left)}`;
+
+function capsCard(entries, profile) {
+  const caps = profile.caps ?? {};
+  const list = c.capStatus(entries, state.year, state.month, caps);
+  const lastBank = entries.filter((e) => isBank(e) && e.date.startsWith(`${state.year}-`)).map((e) => Number(e.date.slice(5, 7)));
+  const averages = new Map(c.budget(entries, state.year, lastBank.length ? Math.max(...lastBank) : 12).categories.map((x) => [x[0], x[2]]));
+  const inputs = Object.entries(c.EXPENSES).map(([id, label]) => [id, label,
+    h('input', { name: `cap-${id}`, inputMode: 'decimal', value: caps[id] ? (caps[id] / 100).toFixed(2).replace('.', ',') : '' })]);
+  const submit = () => {
+    const next = {};
+    for (const [id, label, input] of inputs) {
+      const text = input.value.trim();
+      if (!text) continue;
+      const value = c.parseAmount(text);
+      if (value == null || value < 0) return say(`Controlla il tetto di "${label}": scrivi per esempio 150 oppure 150,50.`, true);
+      if (value > 0) next[id] = value;
+    }
+    save(async () => db.put('profile', { ...await db.getProfile(), caps: next }), 'Tetti salvati.');
+  };
+  return card(`Tetti di spesa di ${MONTHS[state.month - 1].toLowerCase()}`,
+    list.map((x) => {
+      const bar = meter(x.spent / x.cap);
+      if (x.level === 'over') bar.classList.add('over');
+      return h('div', { className: 'cap' }, h('strong', {}, x.label), h('br'),
+        `${eur(x.spent)} di ${eur(x.cap)} · ${capText(x)}`, bar);
+    }),
+    !list.length && h('p', { className: 'note' }, 'Nessun tetto impostato: scegli quanto vuoi spendere al mese per categoria.'),
+    h('details', {}, h('summary', {}, 'Imposta i tetti'),
+      h('p', { className: 'note' }, 'Importo massimo al mese. Lascia vuoto per non avere un tetto.'),
+      inputs.map(([, label, input]) => row(averages.has(label) ? `${label} (in media ${eur(averages.get(label))})` : label, input)),
+      h('button', { onclick: submit }, 'Salva i tetti')),
+    h('p', { className: 'note' }, 'Il conto usa le uscite registrate: è aggiornato fino all\'ultimo estratto conto importato o all\'ultima spesa inserita.'));
+}
+
+function capWarning({ entries, profile }) {
+  const over = c.capStatus(entries, today.getFullYear(), today.getMonth() + 1, profile.caps).filter((x) => x.level === 'over');
+  return over.length > 0 && h('p', { className: 'warn' },
+    `⚠ Tetto di spesa superato questo mese: ${over.map((x) => `${x.label} (+${eur(-x.left)})`).join(', ')}.`);
+}
 
 function movementsCard(entries) {
   const year = entries.filter((e) => isBank(e) && e.date.startsWith(`${state.year}-`));
@@ -577,7 +620,7 @@ async function render() {
   const stale = (data.entries.length || data.documents.length) && Date.now() - last > 30 * 864e5;
   document.getElementById('view').replaceChildren(
     ...(stale ? [h('p', { className: 'warn' }, 'Non hai un backup recente: crealo dalla scheda Profilo.')] : []),
-    ...TABS[state.tab][1](data));
+    ...[capWarning(data), ...TABS[state.tab][1](data)].filter(Boolean));
 }
 
 const year = document.getElementById('year');

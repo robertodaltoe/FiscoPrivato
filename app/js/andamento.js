@@ -53,7 +53,7 @@ function chart({ h }, { values, kind, label, limits = [] }) {
   return h('div', {}, readout, root);
 }
 
-function meter(ratio) {
+export function meter(ratio) {
   const root = svg('svg', { class: 'meter', viewBox: '0 0 100 10', preserveAspectRatio: 'none', 'aria-hidden': 'true' });
   root.append(svg('rect', { class: 'track', width: 100, height: 10 }), svg('rect', { class: 'fill', width: Math.min(1, ratio) * 100, height: 10 }));
   return root;

@@ -271,3 +271,12 @@ export function pension(entries, year) {
   return { months, base, credit: Math.round(base * 0.33), espero: sum(months, 'espero'),
     withoutBase: list.filter((e) => e.type === 'payslip' && e.inps && e.baseInps === undefined).length };
 }
+
+// Tetti mensili scelti dall'utente, per categoria di uscita. Il più consumato per primo.
+export function capStatus(entries, year, month, caps = {}) {
+  const prefix = `${year}-${String(month).padStart(2, '0')}-`;
+  return Object.entries(caps).filter(([id, cap]) => EXPENSES[id] && cap > 0).map(([id, cap]) => {
+    const spent = sum(entries.filter((e) => e.type === 'expense' && e.category === id && e.date.startsWith(prefix)), 'amount');
+    return { id, label: EXPENSES[id], cap, spent, left: cap - spent, level: spent > cap ? 'over' : spent >= cap * 0.8 ? 'near' : 'ok' };
+  }).sort((a, b) => b.spent / b.cap - a.spent / a.cap);
+}
