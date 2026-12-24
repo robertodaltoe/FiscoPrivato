@@ -113,7 +113,13 @@ export function simulatePension({ montante, annual, birthYear, age, growth }) {
 }
 
 // Bilancio di casa: non entra nei calcoli fiscali.
-export const EXPENSES = { rent: 'Affitto', bills: 'Bollette e telefono', food: 'Spesa alimentare', transport: 'Auto e trasporti', child: 'Famiglia', leisure: 'Tempo libero', misc: 'Altro' };
+const EXPENSE_GROUPS = {
+  fixed: { rent: 'Affitto', bills: 'Bollette e telefono', carloan: 'Rata auto', insurance: 'Assicurazione auto', subs: 'Abbonamenti', bank: 'Banca e bolli' },
+  variable: { food: 'Spesa alimentare', bar: 'Bar e tabacchi', leisure: 'Ristoranti e tempo libero', transport: 'Ricariche, pedaggi e soste', sport: 'Sport', shopping: 'Acquisti', wellness: 'Farmacia e benessere', child: 'Famiglia' },
+  extra: { carservice: 'Manutenzione auto', travel: 'Viaggi', public: 'Enti pubblici e scuola', cash: 'Contanti', misc: 'Altro' },
+};
+export const EXPENSES = Object.assign({}, ...Object.values(EXPENSE_GROUPS));
+const groupOf = (label) => Object.keys(EXPENSE_GROUPS).find((g) => Object.values(EXPENSE_GROUPS[g]).includes(label)) ?? 'variable';
 
 export function repeatMonthly(date) {
   const [y, m, d] = date.split('-').map(Number);
@@ -121,7 +127,7 @@ export function repeatMonthly(date) {
   return [date, ...later];
 }
 
-export function budget(entries, year) {
+export function budget(entries, year, upTo = 12) {
   const groups = [...Object.entries(EXPENSES).map(([id, label]) => [label, (e) => e.type === 'expense' && e.category === id]),
     ['Salute', (e) => e.type === 'health'], ['Spese detraibili', (e) => e.type === 'other']];
   const months = Array.from({ length: 12 }, (_, i) => {
@@ -131,7 +137,12 @@ export function budget(entries, year) {
     const out = byCategory.reduce((t, [, v]) => t + v, 0);
     return { income, out, left: income - out, byCategory };
   });
-  return { months, income: sum(months, 'income'), out: sum(months, 'out'), left: sum(months, 'left') };
+  // Medie sui soli mesi con uscite, fino a upTo: le ripetizioni future non le falsano.
+  const counted = months.slice(0, upTo).filter((m) => m.out > 0);
+  const totals = new Map();
+  for (const [label, v] of counted.flatMap((m) => m.byCategory)) totals.set(label, (totals.get(label) ?? 0) + v);
+  const categories = [...totals].map(([label, v]) => [label, v, Math.round(v / counted.length), groupOf(label)]).sort((a, b) => b[1] - a[1]);
+  return { months, categories, counted: counted.length, income: sum(months, 'income'), out: sum(months, 'out'), left: sum(months, 'left') };
 }
 
 export function sportStatus(entries, year) {

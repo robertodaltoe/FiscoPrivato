@@ -5,11 +5,12 @@ import { monthlyReminder } from './scadenze.js';
 import { viewDichiarazione } from './dichiarazione.js';
 import { viewGuida } from './guida.js';
 import { parseEstratto, summarizeEstratto, baseUntil } from './estratto.js';
-import { parseNoipa, parsePayslip, readPdfText } from './noipa.js';
+import { parseNoipa, parsePayslip, readPdfPages, readPdfText } from './noipa.js';
+import { parseStatement, bankRows, parseRules } from './banca.js';
 import { exportBackup, importBackup } from './backup.js';
 
 const MONTHS = ['Gennaio', 'Febbraio', 'Marzo', 'Aprile', 'Maggio', 'Giugno', 'Luglio', 'Agosto', 'Settembre', 'Ottobre', 'Novembre', 'Dicembre'];
-const DOC_TYPES = ['Cedolino', 'Certificazione Unica', 'Compenso sportivo', 'Spesa sanitaria', 'Altra spesa detraibile', 'Contratto di affitto', 'Fondo pensione', 'Estratto INPS', 'Dichiarazione precedente', 'Altro'];
+const DOC_TYPES = ['Cedolino', 'Certificazione Unica', 'Compenso sportivo', 'Spesa sanitaria', 'Altra spesa detraibile', 'Contratto di affitto', 'Fondo pensione', 'Estratto INPS', 'Estratto conto bancario', 'Dichiarazione precedente', 'Altro'];
 const FIELDS = {
   payslip: { label: 'Cedolino', amounts: { gross: 'Lordo', net: 'Netto pagato', irpef: 'IRPEF trattenuta', addiz: 'Addizionali trattenute', inps: 'Contributi previdenziali (quota tua)', espero: 'Contributo Espero (quota tua)' } },
   sport: { label: 'Compenso sportivo', amounts: { amount: 'Importo ricevuto' } },
@@ -36,6 +37,7 @@ function h(tag, props = {}, ...children) {
 }
 const say = (text, bad = false) => { const m = document.getElementById('msg'); m.textContent = text; m.className = bad ? 'bad' : ''; };
 const eur = c.formatEuro;
+const isBank = (e) => e.id.startsWith('banca-');
 const card = (title, ...body) => h('section', {}, h('h2', {}, title), ...body);
 const stat = (label, value) => h('div', { className: 'stat' }, h('span', {}, label), h('strong', {}, value));
 const row = (label, control) => h('label', { className: 'row' }, h('span', {}, label), control);
@@ -130,12 +132,23 @@ function removeEntry(entry, entries) {
 }
 
 function budgetCard(entries) {
-  const b = c.budget(entries, state.year);
+  const lastBank = entries.filter((e) => isBank(e) && e.date.startsWith(`${state.year}-`)).map((e) => Number(e.date.slice(5, 7)));
+  const upTo = lastBank.length ? Math.max(...lastBank) : state.year < today.getFullYear() ? 12 : today.getMonth() + 1;
+  const b = c.budget(entries, state.year, upTo);
+  const groups = { fixed: 'Spese fisse', variable: 'Spese variabili', extra: 'Occasionali' };
   const m = b.months[state.month - 1];
   return card(`Bilancio di ${MONTHS[state.month - 1].toLowerCase()}`,
     h('div', { className: 'stats' }, stat('Entrate', eur(m.income)), stat('Uscite registrate', eur(m.out)), stat('Rimanenza', eur(m.left))),
     m.byCategory.length > 0 && h('table', {}, m.byCategory.map(([label, v]) => h('tr', {}, h('td', {}, label), h('td', {}, eur(v))))),
-    b.out === 0 && h('p', { className: 'note' }, 'Aggiungi affitto, bollette e spese da "Voci", tipo "Uscita di casa".'),
+    b.out === 0 && h('p', { className: 'note' }, 'Importa l\'estratto conto da "Voci", oppure aggiungi le spese con il tipo "Uscita di casa".'),
+    b.counted > 0 && h('details', {}, h('summary', {}, `Spese ricorrenti: media di ${b.counted} ${b.counted === 1 ? 'mese' : 'mesi'}`),
+      Object.entries(groups).map(([g, title]) => {
+        const list = b.categories.filter((x) => x[3] === g);
+        return list.length > 0 && h('table', {},
+          h('tr', {}, h('th', {}, title), h('th', {}, 'Totale'), h('th', {}, 'Al mese')),
+          list.map(([label, total, avg]) => h('tr', {}, h('td', {}, label), h('td', {}, eur(total)), h('td', {}, eur(avg)))),
+          h('tr', {}, h('th', {}, 'Somma'), h('th', {}, eur(list.reduce((t, x) => t + x[1], 0))), h('th', {}, eur(list.reduce((t, x) => t + x[2], 0)))));
+      })),
     b.out > 0 && h('details', {}, h('summary', {}, `Tutto il ${state.year}`), h('table', {},
       h('tr', {}, h('th', {}, 'Mese'), h('th', {}, 'Entrate'), h('th', {}, 'Uscite'), h('th', {}, 'Resto')),
       b.months.map((x, i) => h('tr', {}, h('td', {}, MONTHS[i].slice(0, 3)), h('td', {}, eur(x.income)), h('td', {}, eur(x.out)), h('td', {}, eur(x.left)))),
@@ -194,19 +207,109 @@ function viewVoci({ entries }) {
     row('Nota', h('input', { name: 'note' })),
     h('button', {}, 'Salva'));
 
-  const list = entries.filter((e) => e.date.startsWith(`${state.year}-`)).sort((a, b) => b.date.localeCompare(a.date));
+  const list = entries.filter((e) => e.date.startsWith(`${state.year}-`) && !isBank(e)).sort((a, b) => b.date.localeCompare(a.date));
   const slips = h('input', { type: 'file', accept: 'application/pdf', multiple: true });
   const preview = h('div');
   slips.addEventListener('change', () => readSlips([...slips.files], preview, entries));
+  const statements = h('input', { type: 'file', accept: 'application/pdf', multiple: true, id: 'estratti' });
+  const bankPreview = h('div');
+  statements.addEventListener('change', () => readStatements([...statements.files], bankPreview, entries));
+  const rulesFile = h('input', { type: 'file', accept: '.json,application/json', id: 'regole' });
+  rulesFile.addEventListener('change', () => save(async () => {
+    const rules = parseRules(await rulesFile.files[0].text());
+    const profile = await db.getProfile();
+    await db.put('profile', { ...profile, bankRules: { ...profile.bankRules, ...rules } });
+    // applica le regole anche ai movimenti già importati
+    for (const e of entries.filter(isBank)) if (rules[e.note]) await db.put('entries', { ...e, category: rules[e.note] });
+  }, 'Regole caricate.'));
   return [
     card('Importa cedolini (NoiPA e scuola)', row('Scegli uno o più PDF', slips), preview),
+    card('Importa estratto conto (ING)', row('Scegli uno o più PDF', statements), bankPreview,
+      h('details', {}, h('summary', {}, 'Ho un file di regole'), row('File JSON', rulesFile)),
+      h('p', { className: 'note' }, 'Il file è letto solo su questo dispositivo. Si importano le uscite: le entrate vengono dai cedolini e dalle voci che registri.')),
     card('Nuova voce', form),
     card(`Voci ${state.year}`, list.length ? h('ul', { className: 'list' }, list.map((e) => h('li', {},
       h('div', {}, h('strong', {}, `${dateIt(e.date)} · ${e.type === 'other' ? c.OTHER[e.category].label : e.type === 'expense' ? c.EXPENSES[e.category] : FIELDS[e.type].label}`), h('br'),
         e.type === 'payslip' ? `Netto ${eur(e.net)} · lordo ${eur(e.gross)}` : eur(e.amount), e.note ? ` · ${e.note}` : ''),
       h('button', { className: 'ghost', onclick: () => removeEntry(e, entries) }, 'Elimina'),
     ))) : h('p', {}, 'Ancora nessuna voce per questo anno.')),
-  ];
+    movementsCard(entries),
+  ].filter(Boolean);
+}
+
+const categoryOptions = Object.entries(c.EXPENSES);
+
+function movementsCard(entries) {
+  const year = entries.filter((e) => isBank(e) && e.date.startsWith(`${state.year}-`));
+  if (!year.length) return null;
+  const month = select('bankMonth', MONTHS.map((t, i) => [i + 1, t]), state.month);
+  month.addEventListener('change', () => { state.month = Number(month.value); render(); });
+  const list = year.filter((e) => Number(e.date.slice(5, 7)) === state.month).sort((x, y) => y.date.localeCompare(x.date));
+  return card(`Movimenti dalla banca (${year.length})`, row('Mese', month),
+    list.length ? h('ul', { className: 'list' }, list.map((e) => {
+      const category = select('category', categoryOptions, e.category);
+      category.addEventListener('change', () => save(() => db.put('entries', { ...e, category: category.value }), 'Categoria aggiornata.'));
+      return h('li', {},
+        h('div', {}, h('strong', {}, `${dateIt(e.date)} · ${eur(e.amount)}`), h('br'), e.note, category),
+        h('button', { className: 'ghost', onclick: () => confirm('Eliminare questo movimento?') && save(() => db.remove('entries', e.id), 'Voce eliminata.') }, 'Elimina'));
+    })) : h('p', {}, 'Nessun movimento in questo mese.'));
+}
+
+async function readStatements(files, preview, saved) {
+  if (!files.length) return;
+  say('Leggo gli estratti conto…');
+  const good = [], bad = [];
+  for (const file of files) {
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      good.push({ file, bytes, ...parseStatement(await readPdfPages(bytes)) });
+    } catch (e) { bad.push(`${file.name}: ${e.message}`); }
+  }
+  say('');
+  const problems = bad.map((t) => h('p', { className: 'warn' }, t));
+  if (!good.length) return preview.replaceChildren(...problems);
+  const rules = (await db.getProfile()).bankRules;
+  // lo stesso file scelto due volte non raddoppia le righe
+  const rows = [...new Map(bankRows(good.flatMap((g) => g.movements), saved, rules).map((r) => [r.id, r])).values()];
+  const known = new Set(saved.map((e) => e.id));
+  const groups = new Map();
+  for (const r of rows) {
+    const g = groups.get(r.merchant) ?? { rows: [], total: 0, category: r.category };
+    g.rows.push(r);
+    g.total += r.amount;
+    groups.set(r.merchant, g);
+  }
+  const ordered = [...groups].sort(([, x], [, y]) => (y.category === 'misc') - (x.category === 'misc') || y.total - x.total);
+  const changed = {};
+  const duplicates = rows.filter((r) => r.duplicate && !known.has(r.id));
+  const also = h('input', { type: 'checkbox' });
+  const confirmImport = () => save(async () => {
+    for (const r of rows) {
+      const category = changed[r.merchant] ?? r.category;
+      if (!category || (r.duplicate && !known.has(r.id) && !also.checked)) {
+        if (known.has(r.id)) await db.remove('entries', r.id);
+        continue;
+      }
+      await db.put('entries', { id: r.id, type: 'expense', date: r.date, amount: r.amount, category, note: r.merchant });
+    }
+    const profile = await db.getProfile();
+    await db.put('profile', { ...profile, bankRules: { ...profile.bankRules, ...changed } });
+    for (const g of good) {
+      const year = Number(g.movements.at(-1).date.slice(0, 4));
+      await db.put('documents', { id: `estratto-banca-${g.movements[0].date}-${g.movements.at(-1).date}`, year, kind: 'Estratto conto bancario', name: g.file.name, mime: 'application/pdf', bytes: g.bytes });
+    }
+  }, 'Estratto conto salvato.');
+  preview.replaceChildren(...problems,
+    h('p', {}, `Uscite lette: ${rows.length}, per ${eur(rows.reduce((t, r) => t + r.amount, 0))}. Saldi controllati. Correggi le categorie e conferma: la scelta vale per tutti i movimenti dello stesso esercente e viene ricordata.`),
+    duplicates.length > 0 && h('details', {}, h('summary', {}, `Già inserite a mano, escluse: ${duplicates.length}`),
+      h('ul', {}, duplicates.map((r) => h('li', {}, `${dateIt(r.date)} · ${r.merchant} · ${eur(r.amount)}`))),
+      h('label', { className: 'check' }, also, ' Importale lo stesso')),
+    h('ul', { className: 'list' }, ordered.map(([merchant, g]) => {
+      const category = select('merchant', [...categoryOptions, ['', 'Non registrare']], g.category);
+      category.addEventListener('change', () => { changed[merchant] = category.value; });
+      return h('li', {}, h('div', {}, h('strong', {}, merchant), h('br'), `${g.rows.length} mov. · ${eur(g.total)}`, category));
+    })),
+    h('button', { onclick: confirmImport }, 'Conferma e salva le uscite'));
 }
 
 async function readSlips(files, preview, saved) {

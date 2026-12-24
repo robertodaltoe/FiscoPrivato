@@ -68,15 +68,17 @@ function parseSchool(text) {
 
 export const parsePayslip = (text) => (/ID\s+CEDOLINO/.test(text) ? parseNoipa(text) : parseSchool(text));
 
-export async function readPdfText(bytes) {
+export const readPdfText = async (bytes) => (await readPdfPages(bytes)).map(itemsToText).join('\n');
+
+export async function readPdfPages(bytes) {
   const pdfjs = await import('../vendor/pdf.min.mjs');
   pdfjs.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href;
   const task = pdfjs.getDocument({ data: bytes.slice(), isEvalSupported: false });
   try {
     const pdf = await task.promise;
     const pages = [];
-    for (let n = 1; n <= pdf.numPages; n++) pages.push(itemsToText((await (await pdf.getPage(n)).getTextContent()).items));
-    return pages.join('\n');
+    for (let n = 1; n <= pdf.numPages; n++) pages.push((await (await pdf.getPage(n)).getTextContent()).items);
+    return pages;
   } finally {
     await task.destroy();
   }

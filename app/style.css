@@ -30,3 +30,6 @@ details{margin-top:8px}summary{cursor:pointer;color:var(--accent)}
 a{color:var(--accent)}ol{padding-left:20px}ol li{margin-bottom:8px}ol p{margin:2px 0}
 .row input[type=file]{max-width:100%;min-width:0;width:100%}
 .row select{max-width:100%;min-width:0;width:100%}
+
+.list select { display: block; max-width: 100%; margin-top: .3rem; }
+.list li > div { min-width: 0; overflow-wrap: anywhere; }
