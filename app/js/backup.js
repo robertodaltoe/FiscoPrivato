@@ -15,7 +15,7 @@ async function deriveKey(password, salt) {
 }
 
 export async function exportBackup(data, password) {
-  const plain = JSON.stringify({ ...data, documents: data.documents.map((d) => ({ ...d, bytes: toB64(d.bytes) })) });
+  const plain = JSON.stringify({ ...data, documents: data.documents.map((d) => (d.bytes ? { ...d, bytes: toB64(d.bytes) } : d)) });
   const salt = crypto.getRandomValues(new Uint8Array(16));
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const cipher = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await deriveKey(password, salt), enc.encode(plain));
@@ -34,6 +34,6 @@ export async function importBackup(text, password) {
     throw new Error('Password errata o file danneggiato.');
   }
   const data = JSON.parse(new TextDecoder().decode(plain));
-  data.documents = data.documents.map((d) => ({ ...d, bytes: fromB64(d.bytes) }));
+  data.documents = data.documents.map((d) => (d.bytes ? { ...d, bytes: fromB64(d.bytes) } : d));
   return data;
 }

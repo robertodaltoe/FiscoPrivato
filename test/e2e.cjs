@@ -51,12 +51,12 @@ const mime = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css
   await expectMsg('Documenti salvati');
 
   await tab('Profilo');
-  await page.locator('input[type=password]').fill('prova-password');
+  await page.locator('[placeholder="almeno 8 caratteri"]').fill('prova-password');
   const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Crea backup' }).click()]);
   const backup = fs.readFileSync(await dl.path());
   await expectMsg('Backup creato');
   await page.locator('input[type=file]').setInputFiles({ name: 'b.json', mimeType: 'application/json', buffer: backup });
-  await page.locator('input[type=password]').fill('sbagliata-123');
+  await page.locator('[placeholder="almeno 8 caratteri"]').fill('sbagliata-123');
   await page.getByRole('button', { name: 'Ripristina', exact: true }).click();
   await expectMsg('Password errata');
 
@@ -64,7 +64,7 @@ const mime = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css
   await page.getByRole('button', { name: 'Elimina' }).click();
   await expectMsg('Voce eliminata');
   await tab('Profilo');
-  await page.locator('input[type=password]').fill('prova-password');
+  await page.locator('[placeholder="almeno 8 caratteri"]').fill('prova-password');
   await page.locator('input[type=file]').setInputFiles({ name: 'b.json', mimeType: 'application/json', buffer: backup });
   await page.getByRole('button', { name: 'Ripristina', exact: true }).click();
   await expectMsg('Dati ripristinati');

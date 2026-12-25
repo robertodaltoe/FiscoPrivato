@@ -64,3 +64,11 @@ Certificazione Unica e le buste paga reali.
 
 ## Lasciato a chi costruisce
 Librerie, grafica, struttura interna dei dati.
+
+## Sincronizzazione tra dispositivi (25 dicembre 2026, approvata)
+
+- Facoltativa. Sostituisce la scelta "solo locale" solo per chi la attiva.
+- Copia cifrata con password (AES-GCM) in un repository GitHub privato dell'utente; l'app rifiuta quelli pubblici.
+- Unione per singola voce: vince la modifica più recente, le eliminazioni si propagano. Profilo unito campo per campo.
+- Chiave di accesso e password restano sul dispositivo, fuori da dati e backup.
+- I documenti eliminati restano, cifrati, nella cronologia del repository: per cancellarli si elimina il repository.

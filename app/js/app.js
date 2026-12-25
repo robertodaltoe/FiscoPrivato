@@ -8,6 +8,7 @@ import { parseEstratto, summarizeEstratto, baseUntil } from './estratto.js';
 import { parseNoipa, parsePayslip, readPdfPages, readPdfText } from './noipa.js';
 import { parseStatement, bankRows, parseRules } from './banca.js';
 import { exportBackup, importBackup } from './backup.js';
+import { syncOnce, githubRemote } from './sync.js';
 
 const MONTHS = ['Gennaio', 'Febbraio', 'Marzo', 'Aprile', 'Maggio', 'Giugno', 'Luglio', 'Agosto', 'Settembre', 'Ottobre', 'Novembre', 'Dicembre'];
 const DOC_TYPES = ['Cedolino', 'Certificazione Unica', 'Compenso sportivo', 'Spesa sanitaria', 'Altra spesa detraibile', 'Contratto di affitto', 'Fondo pensione', 'Estratto INPS', 'Estratto conto bancario', 'Dichiarazione precedente', 'Altro'];
@@ -62,7 +63,76 @@ const download = (blob, name) => {
 };
 
 async function save(action, ok) {
-  try { await action(); await render(); say(ok); } catch (e) { say(e.message || 'Operazione non riuscita.', true); }
+  try { await action(); await render(); say(ok); scheduleSync(); } catch (e) { say(e.message || 'Operazione non riuscita.', true); }
+}
+
+// Sincronizzazione: le chiavi stanno solo su questo dispositivo, fuori dai dati e dal backup.
+const syncSettings = () => JSON.parse(localStorage.getItem('sync') ?? 'null');
+const setSync = (value) => (value ? localStorage.setItem('sync', JSON.stringify(value)) : localStorage.removeItem('sync'));
+let syncing = null, syncTimer, typing = false;
+
+function scheduleSync(delay = 4000) {
+  clearTimeout(syncTimer);
+  if (syncSettings()) syncTimer = setTimeout(() => runSync(), delay);
+}
+
+async function runSync() {
+  if (!syncSettings() || !navigator.onLine) return;
+  if (syncing) { scheduleSync(); return syncing; }
+  syncing = (async () => {
+    const config = syncSettings();
+    try {
+      const { changed } = await syncOnce({ local: { read: db.snapshot, apply: db.applyRemote }, remote: githubRemote(config), password: config.password });
+      if (!syncSettings()) return;
+      setSync({ ...config, last: Date.now(), error: '' });
+      // Non si ridisegna mentre stai scrivendo: perderesti quello che hai scritto.
+      if (changed && typing) say('Arrivati dati da un altro dispositivo: li vedi cambiando scheda.');
+      else if (changed || state.tab === 'profilo' && !typing) await render();
+      if (changed && !typing) say('Dati aggiornati dagli altri dispositivi.');
+    } catch (e) {
+      if (!syncSettings()) return;
+      const error = e instanceof TypeError ? 'Connessione non riuscita.' : e.message;
+      setSync({ ...config, error });
+      say(`Sincronizzazione non riuscita: ${error}`, true);
+    }
+  })().finally(() => { syncing = null; });
+  return syncing;
+}
+
+function syncCard() {
+  const config = syncSettings();
+  if (config) {
+    return card('Sincronizzazione tra dispositivi',
+      h('p', {}, `Attiva su "${config.repo}". `, config.last ? `Ultima volta: ${new Date(config.last).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' })}.` : 'Non ancora eseguita.'),
+      config.error && h('p', { className: 'warn' }, config.error),
+      h('button', { onclick: () => { typing = false; say('Sincronizzo…'); runSync().then(() => { if (!syncSettings()?.error) say('Sincronizzato.'); }); } }, 'Sincronizza ora'),
+      h('button', { className: 'ghost', onclick: () => confirm('Disattivare la sincronizzazione su questo dispositivo? I dati restano qui.') && save(async () => setSync(null), 'Sincronizzazione disattivata.') }, 'Disattiva'));
+  }
+  const repo = h('input', { name: 'syncRepo', placeholder: 'nomeutente/fisco-dati', autocapitalize: 'off', autocomplete: 'off', spellcheck: false });
+  const token = h('input', { name: 'syncToken', type: 'password', autocomplete: 'off', placeholder: 'github_pat_…' });
+  const password = h('input', { name: 'syncPassword', type: 'password', autocomplete: 'off', placeholder: 'almeno 10 caratteri' });
+  const enable = () => save(async () => {
+    const next = { repo: repo.value.trim().replace(/^https:\/\/github\.com\//, '').replace(/(\.git|\/)$/, ''), token: token.value.trim(), password: password.value };
+    if (!/^[\w.-]+\/[\w.-]+$/.test(next.repo)) throw new Error('Scrivi il repository come nomeutente/nome.');
+    if (!next.token) throw new Error('Incolla la chiave di accesso.');
+    if (next.password.length < 10) throw new Error('La password deve avere almeno 10 caratteri.');
+    const remote = githubRemote(next);
+    await remote.check();
+    // Prima sincronizzazione subito: se la password è sbagliata non si attiva nulla.
+    await syncOnce({ local: { read: db.snapshot, apply: db.applyRemote }, remote, password: next.password });
+    setSync({ ...next, last: Date.now() });
+  }, 'Sincronizzazione attivata.');
+  return card('Sincronizzazione tra dispositivi',
+    h('p', {}, 'Copia cifrata dei dati in un tuo repository GitHub privato. Si fa una volta su ogni dispositivo, con la stessa password.'),
+    h('details', {}, h('summary', {}, 'Come preparare repository e chiave'),
+      h('ol', {},
+        h('li', {}, h('a', { href: 'https://github.com/new', target: '_blank', rel: 'noopener' }, 'Crea un repository'), ' e chiamalo fisco-dati. Scegli "Private".'),
+        h('li', {}, h('a', { href: 'https://github.com/settings/personal-access-tokens/new', target: '_blank', rel: 'noopener' }, 'Crea una chiave di accesso'), ' (fine-grained). In "Repository access" scegli "Only select repositories" e solo fisco-dati.'),
+        h('li', {}, 'In "Permissions", alla voce "Contents", scegli "Read and write". Scegli la scadenza più lunga.'),
+        h('li', {}, 'Copia la chiave e incollala qui sotto. Salvala anche nel gestore delle password: GitHub la mostra una sola volta.'))),
+    row('Repository privato', repo), row('Chiave di accesso', token), row('Password di cifratura', password),
+    h('button', { onclick: enable }, 'Attiva la sincronizzazione'),
+    h('p', { className: 'note' }, 'Se dimentichi la password la copia online non si apre più: i dati sui dispositivi restano. Attivala solo su dispositivi tuoi.'));
 }
 
 function viewMese({ entries, profile }) {
@@ -582,6 +652,7 @@ function viewProfilo({ profile }) {
   const file = h('input', { type: 'file', accept: '.json,application/json' });
   const password = () => { if (pwd.value.length < 8) throw new Error('La password deve avere almeno 8 caratteri.'); return pwd.value; };
   return [
+    syncCard(),
     card('Affitto e addizionali', form, h('p', { className: 'note' }, 'Nel contratto: "art. 2, comma 1, L. 431/1998" indica il canone libero; "art. 2, comma 3" o un richiamo all\'accordo territoriale indica il concordato. Con due intestatari in parti uguali la quota è 50.')),
     card('Backup',
       h('p', {}, 'I dati sono solo in questo browser. Il backup serve a non perderli e a passarli tra Mac e iPhone. Se dimentichi la password il file non si può aprire.'),
@@ -678,7 +749,9 @@ async function render() {
   await upgradePayslips(data);
   renderTabs();
   const last = Number(localStorage.getItem('lastBackup'));
-  const stale = (data.entries.length || data.documents.length) && Date.now() - last > 30 * 864e5;
+  const synced = Date.now() - (syncSettings()?.last ?? 0) < 7 * 864e5;
+  const stale = !synced && (data.entries.length || data.documents.length) && Date.now() - last > 30 * 864e5;
+  typing = false;
   document.getElementById('view').replaceChildren(
     ...(stale ? [h('p', { className: 'warn' }, 'Non hai un backup recente: crealo dalla scheda Profilo.')] : []),
     ...[capWarning(data), ...TABS[state.tab][1](data)].filter(Boolean));
@@ -688,6 +761,9 @@ const year = document.getElementById('year');
 year.append(...[2026, 2027].map((y) => h('option', { value: y }, String(y))));
 year.addEventListener('change', () => { state.year = Number(year.value); render(); });
 
-render().catch(() => say('Non riesco ad aprire l\'archivio locale. Non usare la navigazione privata.', true));
+render().then(() => runSync()).catch(() => say('Non riesco ad aprire l\'archivio locale. Non usare la navigazione privata.', true));
+document.getElementById('view').addEventListener('input', () => { typing = true; });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') runSync(); });
+window.addEventListener('online', () => runSync());
 navigator.storage?.persist?.();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
