@@ -235,6 +235,27 @@ function carryCard(entries) {
     h('p', { className: 'note' }, 'Se un importo è cambiato, elimina la voce in "Voci" con le ripetizioni e inseriscila di nuovo.'));
 }
 
+// Il testo cercato resta anche quando la pagina si ridisegna.
+let query = '';
+function searchCard(entries) {
+  if (!entries.length) return null;
+  const out = h('div');
+  const show = () => {
+    const { rows, total } = c.search(entries, state.year, query);
+    out.replaceChildren(...(!query.trim() ? [] : !rows.length ? [h('p', {}, `Nessuna spesa trovata nel ${state.year}.`)] : [
+      h('div', { className: 'stats' }, stat(`Totale ${state.year}`, eur(total)), stat('Movimenti', String(rows.length))),
+      h('ul', { className: 'list' }, rows.slice(0, 50).map((e) => h('li', {},
+        h('div', {}, h('strong', {}, e.note || (c.EXPENSES[e.category] ?? 'Spesa')), h('br'),
+          h('span', { className: 'note' }, `${dateIt(e.date)}${e.type === 'expense' ? ` · ${c.EXPENSES[e.category]}` : ''}`)),
+        h('span', {}, eur(e.amount))))),
+      ...(rows.length > 50 ? [h('p', { className: 'note' }, `Mostrati i 50 più recenti su ${rows.length}. Il totale li comprende tutti.`)] : []),
+    ]));
+  };
+  const input = h('input', { type: 'search', id: 'cerca', value: query, placeholder: 'es. farmacia', oninput: () => { query = input.value; show(); } });
+  show();
+  return card('Cerca nelle spese', row('Negozio o categoria', input), out);
+}
+
 function removeEntry(entry, entries) {
   if (!confirm('Eliminare questa voce?')) return;
   const next = entry.series ? entries.filter((x) => x.series === entry.series && x.date > entry.date) : [];
@@ -343,6 +364,7 @@ function viewVoci({ entries }) {
   }, 'Regole caricate.'));
   return [
     carryCard(entries),
+    searchCard(entries),
     card('Nuova voce', form),
     card('Importa cedolini (NoiPA e scuola)', row('Scegli uno o più PDF', slips), preview),
     card('Importa estratto conto (ING)', row('Scegli uno o più PDF', statements), bankPreview,

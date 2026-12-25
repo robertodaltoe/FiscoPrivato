@@ -98,6 +98,12 @@ const mime = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css
   await page.screenshot({ path: process.env.SHOTT || '/dev/null', type: 'png', fullPage: true });
   await tab('Andamento');
   await page.getByText('Entrate e uscite', { exact: true }).waitFor();
+  await tab('Voci');
+  await page.locator('#cerca').fill('tabacchi');
+  await page.getByText('Movimenti', { exact: true }).waitFor();
+  await page.screenshot({ path: process.env.SHOTC || '/dev/null', type: 'png' });
+  await page.locator('#cerca').fill('zzz');
+  await page.getByText('Nessuna spesa trovata').waitFor();
   await tab('Scadenze');
   await page.locator('[name=title]').fill('Rinnovo di prova');
   await page.locator('[name=date]').fill('2027-01-09');

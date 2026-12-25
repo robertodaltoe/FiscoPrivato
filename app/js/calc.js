@@ -135,6 +135,18 @@ export function carryOver(entries, year) {
     .flatMap((e) => repeatMonthly(`${year}-01-${e.date.slice(8, 10)}`).map((date) => ({ ...e, id: `${e.series}-${date}`, date })));
 }
 
+// Spese dell'anno che contengono tutte le parole cercate, nella nota o nella categoria.
+export function search(entries, year, query) {
+  const plain = (s) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  const words = plain(query).split(/\s+/).filter(Boolean);
+  if (!words.length) return { rows: [], total: 0 };
+  const label = (e) => (e.type === 'expense' ? EXPENSES[e.category] : e.type === 'health' ? 'Salute spesa sanitaria' : OTHER[e.category]?.label ?? '');
+  const rows = inYear(entries, year).filter((e) => ['expense', 'health', 'other'].includes(e.type))
+    .filter((e) => { const text = plain(`${e.note ?? ''} ${label(e)}`); return words.every((w) => text.includes(w)); })
+    .sort((a, b) => b.date.localeCompare(a.date));
+  return { rows, total: rows.reduce((t, e) => t + e.amount, 0) };
+}
+
 export function budget(entries, year, upTo = 12) {
   const groups = [...Object.entries(EXPENSES).map(([id, label]) => [label, (e) => e.type === 'expense' && e.category === id]),
     ['Salute', (e) => e.type === 'health'], ['Spese detraibili', (e) => e.type === 'other']];
