@@ -98,6 +98,16 @@ const mime = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css
   await page.screenshot({ path: process.env.SHOTT || '/dev/null', type: 'png', fullPage: true });
   await tab('Andamento');
   await page.getByText('Entrate e uscite', { exact: true }).waitFor();
+  await tab('Scadenze');
+  await page.locator('[name=title]').fill('Rinnovo di prova');
+  await page.locator('[name=date]').fill('2027-01-09');
+  await page.locator('[name=amount]').fill('15,00');
+  await page.getByRole('button', { name: 'Aggiungi', exact: true }).click();
+  await expectMsg('Scadenza salvata');
+  await page.getByText('tra 12 giorni').waitFor();
+  await page.screenshot({ path: process.env.SHOTR || '/dev/null', type: 'png' });
+  await tab('Mese');
+  await page.locator('.warn', { hasText: 'Rinnovo di prova tra 12 giorni' }).waitFor();
   await tab('Guida');
   await page.getByText('Deduzione e detrazione').click();
   await page.getByText('Dove stanno i tuoi numeri').waitFor();

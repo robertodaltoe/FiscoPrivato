@@ -34,7 +34,8 @@ export function toIcs(events) {
   const day = (d) => d.replaceAll('-', '');
   const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//fisco-app//IT'];
   for (const e of events) {
-    lines.push('BEGIN:VEVENT', `UID:${day(e.date)}@fisco-app`, `DTSTAMP:${day(e.date)}T000000Z`, `DTSTART;VALUE=DATE:${day(e.date)}`,
+    lines.push('BEGIN:VEVENT', `UID:${e.id ?? day(e.date)}@fisco-app`, `DTSTAMP:${day(e.date)}T000000Z`, `DTSTART;VALUE=DATE:${day(e.date)}`,
+      ...(e.repeat === 'monthly' ? ['RRULE:FREQ=MONTHLY'] : e.repeat === 'yearly' ? ['RRULE:FREQ=YEARLY'] : []),
       `SUMMARY:${escapeText(e.title)}`, `DESCRIPTION:${escapeText(e.note)}`,
       'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${escapeText(e.title)}`, 'TRIGGER:-P7D', 'END:VALARM', 'END:VEVENT');
   }

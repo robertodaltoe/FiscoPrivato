@@ -2,6 +2,7 @@ import * as c from './calc.js';
 import * as db from './store.js';
 import { viewAndamento, meter } from './andamento.js';
 import { monthlyReminder } from './scadenze.js';
+import { viewRinnovi, reminderWarning } from './rinnovi.js';
 import { viewDichiarazione } from './dichiarazione.js';
 import { viewGuida } from './guida.js';
 import { parseEstratto, summarizeEstratto, baseUntil } from './estratto.js';
@@ -725,7 +726,15 @@ async function upgradePayslips({ entries, documents }) {
   }
 }
 
-const TABS = { andamento: ['Andamento', (data) => viewAndamento(data, state.year, { h, card, stat, eur, icons: CATEGORY_ICONS, upTo: recordedUpTo(data.entries) })], mese: ['Mese', viewMese], voci: ['Voci', viewVoci], documenti: ['Documenti', viewDocumenti], pensione: ['Pensione', viewPensione], dichiarazione: ['730', (data) => viewDichiarazione(data, state.year, { h, card, eur, dateIt, download, setCheck, setVerify, setYear })], guida: ['Guida', (data) => viewGuida(data, state.year, { h, card, eur, setYear })], profilo: ['Profilo', viewProfilo] };
+const TABS = { andamento: ['Andamento', (data) => viewAndamento(data, state.year, { h, card, stat, eur, icons: CATEGORY_ICONS, upTo: recordedUpTo(data.entries) })], mese: ['Mese', viewMese], voci: ['Voci', viewVoci], documenti: ['Documenti', viewDocumenti], pensione: ['Pensione', viewPensione], dichiarazione: ['730', (data) => viewDichiarazione(data, state.year, { h, card, eur, dateIt, download, setCheck, setVerify, setYear })], guida: ['Guida', (data) => viewGuida(data, state.year, { h, card, eur, setYear })], rinnovi: ['Scadenze', (data) => viewRinnovi(data, todayIso(), { h, card, row, select, empty, eur, dateIt, parseAmount: c.parseAmount, download, say, saveReminders })], profilo: ['Profilo', viewProfilo] };
+
+const todayIso = () => new Date().toLocaleDateString('sv');
+function saveReminders(change, message) {
+  save(async () => {
+    const profile = await db.getProfile();
+    await db.put('profile', { ...profile, reminders: change(profile.reminders ?? []) });
+  }, message);
+}
 
 function setVerify(year, id, text) {
   const value = text.trim() === '' ? null : c.parseAmount(text);
@@ -750,6 +759,7 @@ const ICONS = {
   documenti: 'M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h6',
   pensione: 'M12 3l8 4H4zM6 10v7M12 10v7M18 10v7M4 21h16',
   dichiarazione: 'M5 4h14v17H5zM9 4V3h6v1M8 12l3 3 5-6',
+  rinnovi: 'M12 21a8 8 0 100-16 8 8 0 000 16zM12 9v4l3 2M9 2h6',
   guida: 'M12 6C9 4 6 4 3 5v14c3-1 6-1 9 1 3-2 6-2 9-1V5c-3-1-6-1-9 1zM12 6v14',
   profilo: 'M12 12a4 4 0 100-8 4 4 0 000 8zM4 21c0-4 4-6 8-6s8 2 8 6',
   altro: 'M5 12h.01M12 12h.01M19 12h.01',
@@ -795,7 +805,7 @@ async function render() {
   typing = false;
   document.getElementById('view').replaceChildren(
     ...(stale ? [h('p', { className: 'warn' }, 'Non hai un backup recente: crealo dalla scheda Profilo.')] : []),
-    ...[capWarning(data), ...TABS[state.tab][1](data)].filter(Boolean));
+    ...[state.tab === 'mese' && reminderWarning(data.profile, todayIso(), h), capWarning(data), ...TABS[state.tab][1](data)].filter(Boolean));
 }
 
 const year = document.getElementById('year');
