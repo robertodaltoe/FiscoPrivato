@@ -2,8 +2,10 @@ import * as c from './calc.js';
 import { DEADLINES, toIcs, checklist } from './scadenze.js';
 
 export function viewDichiarazione(data, year, ui) {
-  const { h, card, eur, dateIt, download, setCheck, setVerify } = ui;
-  if (year !== c.RULES.year) return [card('Dichiarazione', h('p', {}, `Scadenze e documenti sono pronti solo per i redditi ${c.RULES.year}.`))];
+  const { h, card, eur, dateIt, download, setCheck, setVerify, setYear } = ui;
+  if (year !== c.RULES.year) return [card('Dichiarazione',
+    h('p', {}, `Nel 2027 presenti la dichiarazione sui redditi ${c.RULES.year}: scadenze e documenti sono lì.`),
+    h('button', { onclick: () => setYear(c.RULES.year) }, `Vai ai redditi ${c.RULES.year}`))];
   const today = new Date().toLocaleDateString('sv');
   const items = checklist(data, year);
   const e = c.irpefEstimate(data.entries, year, data.profile);

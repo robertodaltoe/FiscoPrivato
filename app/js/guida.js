@@ -3,8 +3,10 @@ import * as c from './calc.js';
 
 const SOURCE = 'https://www.agenziaentrate.gov.it/portale/documents/d/guest/730_2026_istruzioni_-agg-28-05-2026';
 
-export function viewGuida({ entries, profile }, year, { h, card, eur }) {
-  if (year !== c.RULES.year) return [card('Guida', h('p', {}, `La guida è pronta solo per i redditi ${c.RULES.year}.`))];
+export function viewGuida({ entries, profile }, year, { h, card, eur, setYear }) {
+  if (year !== c.RULES.year) return [card('Guida',
+    h('p', {}, `La guida riguarda la dichiarazione sui redditi ${c.RULES.year}, da presentare nel 2027.`),
+    h('button', { onclick: () => setYear(c.RULES.year) }, `Vai ai redditi ${c.RULES.year}`))];
   const e = c.irpefEstimate(entries, year, profile);
   const health = c.healthDeduction(entries, year);
   const sport = c.sportStatus(entries, year);

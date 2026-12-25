@@ -21,6 +21,7 @@ const mime = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css
   const url = `http://localhost:${server.address().port}/`;
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, acceptDownloads: true });
   const page = await ctx.newPage();
+  await page.clock.setFixedTime(new Date('2026-12-28T12:00:00'));
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
@@ -47,7 +48,7 @@ const mime = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css
 
   await tab('Documenti');
   await page.locator('[name=file]').setInputFiles({ name: 'cedolino.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 prova') });
-  await page.getByRole('button', { name: 'Carica nel 2026' }).click();
+  await page.getByRole('button', { name: 'Carica', exact: true }).click();
   await expectMsg('Documenti salvati');
 
   await tab('Profilo');

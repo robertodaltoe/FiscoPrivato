@@ -23,7 +23,17 @@ const FIELDS = {
 };
 
 const today = new Date();
-const state = { tab: 'mese', year: 2026, month: today.getFullYear() === 2026 ? today.getMonth() + 1 : 12, entryType: 'payslip' };
+// L'app parte dall'anno e dal mese in corso. I dati iniziano dal 2026.
+const lastYear = Math.max(2027, today.getFullYear());
+const monthFor = (year) => (year === today.getFullYear() ? today.getMonth() + 1 : 12);
+const startYear = Math.max(2026, today.getFullYear());
+const state = { tab: 'mese', year: startYear, month: monthFor(startYear), entryType: 'payslip' };
+function setYear(value) {
+  state.year = value;
+  state.month = monthFor(value);
+  document.getElementById('year').value = value;
+  render();
+}
 
 // Tutto il testo passa da textContent: niente HTML costruito con i dati.
 function h(tag, props = {}, ...children) {
@@ -141,7 +151,9 @@ function viewMese({ entries, profile }) {
   const health = c.healthDeduction(entries, state.year);
   const other = c.otherDeductions(entries, state.year);
   const sport = c.sportStatus(entries, state.year);
-  const upTo = state.year < today.getFullYear() ? 12 : today.getMonth() + 1;
+  // Il mese in corso conta come mancante solo dopo il 24, quando lo stipendio è arrivato.
+  const upTo = state.year < today.getFullYear() ? 12 : state.year > today.getFullYear() ? 0 : today.getMonth() + (today.getDate() > 24 ? 1 : 0);
+  const known = state.year === c.RULES.year;
   const missing = c.missingPayslips(entries, state.year, upTo);
   const stats = (s) => h('div', { className: 'stats' },
     stat('Entrate nette', eur(s.income)), stat('Spese sanitarie', eur(s.expenses)),
@@ -154,6 +166,7 @@ function viewMese({ entries, profile }) {
     h('div', { className: 'stepper' }, step(-1, '‹', 'Mese precedente'), month, step(1, '›', 'Mese successivo')),
     budgetCard(entries),
     capsCard(entries, profile),
+    carryCard(entries),
     card(`Busta paga e tasse di ${MONTHS[state.month - 1].toLowerCase()}`, stats(m)),
     card(`Totale ${state.year}`, stats(y)),
     card('Cose da sapere',
@@ -163,7 +176,8 @@ function viewMese({ entries, profile }) {
           health.excluded ? ` Escluse ${eur(health.excluded)} pagate in contanti.` : ''),
         h('li', {}, sport.irpefDue ? 'Compensi sportivi oltre 15.000 €: la parte eccedente è tassata.'
           : `Compensi sportivi ${eur(sport.total)}: esenti IRPEF, ancora ${eur(sport.toIrpef)} di margine.` + (sport.inpsDue ? ' Oltre 5.000 € sono dovuti contributi INPS.' : '')),
-        h('li', {}, rentText(entries, profile)),
+        known && h('li', {}, rentText(entries, profile)),
+        !known && h('li', {}, `Le soglie e le detrazioni qui sopra usano le regole ${c.RULES.year}: saranno confermate con l'aggiornamento per il ${state.year}.`),
         other.rows.length > 0 && h('li', {}, `Altre spese detraibili: detrazione stimata ${eur(other.deduction)}.`),
         other.excluded > 0 && h('li', {}, `Altre spese per ${eur(other.excluded)} senza pagamento tracciabile: non si detraggono.`),
         duplicated(entries) && h('li', {}, 'Attenzione: in qualche mese ci sono sia un cedolino NoiPA sia uno inserito a mano. Controlla in "Voci" di non contarlo due volte.'),
@@ -175,7 +189,6 @@ function viewMese({ entries, profile }) {
 }
 
 function rentText(entries, p) {
-  if (state.year !== c.RULES.year) return `Affitto: le regole caricate valgono solo per il ${c.RULES.year}.`;
   const fromSlips = Math.max(0, ...entries.filter((e) => e.date.startsWith(`${state.year}-`)).map((e) => e.impAC || 0));
   const d = c.rentDeduction({ contract: p.contract, income: p.income ?? (fromSlips || null), days: p.days ?? 365, share: p.share ?? NaN });
   if (d == null) return 'Affitto: per stimare la detrazione completa tipo di contratto e quota nel Profilo.';
@@ -190,6 +203,7 @@ function duplicated(entries) {
 
 function saldoCard(entries, profile) {
   const r = c.irpefEstimate(entries, state.year, profile);
+  if (state.year !== c.RULES.year) return card('Saldo IRPEF di fine anno', h('p', {}, `La stima del ${state.year} arriva con l'aggiornamento delle regole. Entrate, uscite e contributi sono già registrati.`));
   if (r.missing) return card('Saldo IRPEF di fine anno', h('p', {}, r.missing));
   const line = (label, value) => h('tr', {}, h('td', {}, label), h('td', {}, value));
   return card('Saldo IRPEF di fine anno (stima)',
@@ -207,6 +221,17 @@ function saldoCard(entries, profile) {
       line('Acconti 730 trattenuti', `- ${eur(r.advances)}`)),
     r.unknown > 0 && h('p', { className: 'warn' }, `Stima incompleta: mancano ${eur(r.unknown)} netti di compensi dalla scuola senza imponibile. Il credito può ridursi o diventare un debito: chiedi il prospetto alla segreteria.`),
     h('p', { className: 'note' }, 'Vale se non hai altri redditi tassati oltre a quelli registrati. Non comprende addizionali e arretrati di anni precedenti. NoiPA può trattenere parte della differenza con il conguaglio di inizio anno: in quel caso aggiorna caricando quel cedolino, e il dato definitivo resta la Certificazione Unica.'));
+}
+
+function carryCard(entries) {
+  const list = c.carryOver(entries, state.year);
+  if (!list.length) return null;
+  const monthly = list.filter((e) => e.date.startsWith(`${state.year}-01-`));
+  return card(`Spese fisse ${state.year}`,
+    h('p', {}, `Nel ${state.year - 1} avevi spese ripetute ogni mese. Puoi riportarle da gennaio a dicembre ${state.year}.`),
+    h('ul', {}, monthly.map((e) => h('li', {}, `${c.EXPENSES[e.category]}${e.note ? ` · ${e.note}` : ''}: ${eur(e.amount)} al mese`))),
+    h('button', { onclick: () => save(async () => { for (const e of list) await db.put('entries', e); }, `Voci riportate: ${list.length}.`) }, `Riporta nel ${state.year}`),
+    h('p', { className: 'note' }, 'Se un importo è cambiato, elimina la voce in "Voci" con le ripetizioni e inseriscila di nuovo.'));
 }
 
 function removeEntry(entry, entries) {
@@ -316,6 +341,7 @@ function viewVoci({ entries }) {
     for (const e of entries.filter(isBank)) if (rules[e.note]) await db.put('entries', { ...e, category: rules[e.note] });
   }, 'Regole caricate.'));
   return [
+    carryCard(entries),
     card('Nuova voce', form),
     card('Importa cedolini (NoiPA e scuola)', row('Scegli uno o più PDF', slips), preview),
     card('Importa estratto conto (ING)', row('Scegli uno o più PDF', statements), bankPreview,
@@ -478,7 +504,13 @@ async function readSlips(files, preview, saved) {
           await db.put('entries', entry);
           await db.put('documents', { id: entry.id, year: Number(entry.date.slice(0, 4)), kind: 'Cedolino', name: file.name, mime: 'application/pdf', bytes });
         }
-      }, `Cedolini salvati: ${good.length}.`) }, 'Conferma e salva')) : h('span'));
+      }, `Cedolini salvati: ${good.length}.` + otherYears(good.map((g) => g.entry.date))) }, 'Conferma e salva')) : h('span'));
+}
+
+// Avvisa se i dati salvati finiscono in un anno diverso da quello aperto.
+function otherYears(dates) {
+  const years = [...new Set(dates.map((d) => Number(d.slice(0, 4))))].filter((y) => y !== state.year);
+  return years.length ? ` Li trovi scegliendo in alto ${years.join(' e ')}.` : '';
 }
 
 // Un compenso della scuola è "già compreso" se i progressivi NoiPA lo contengono.
@@ -495,6 +527,14 @@ function markIncluded(batch, saved) {
 }
 
 function viewDocumenti({ documents }) {
+  const years = Array.from({ length: lastYear - 2025 }, (_, i) => [2026 + i, String(2026 + i)]);
+  const docYear = select('docYear', years, state.year);
+  const kind = select('kind', DOC_TYPES.map((t) => [t, t]));
+  // Le certificazioni arrivano l'anno dopo quello a cui si riferiscono.
+  kind.addEventListener('change', () => {
+    const past = ['Certificazione Unica', 'Compenso sportivo'].includes(kind.value) && state.year === today.getFullYear() && state.year > 2026;
+    docYear.value = past ? state.year - 1 : state.year;
+  });
   const form = h('form', { onsubmit: (ev) => {
     ev.preventDefault();
     const data = new FormData(form);
@@ -502,14 +542,15 @@ function viewDocumenti({ documents }) {
     save(async () => {
       for (const file of files) {
         if (file.name.toLowerCase().endsWith('.xml')) { await storeEstratto(file); continue; }
-        await db.put('documents', { id: crypto.randomUUID(), year: state.year, kind: data.get('kind'), name: file.name,
+        await db.put('documents', { id: crypto.randomUUID(), year: Number(data.get('docYear')), kind: data.get('kind'), name: file.name,
           mime: file.type, bytes: new Uint8Array(await file.arrayBuffer()) });
       }
     }, 'Documenti salvati.');
   } },
-    row('Tipo', select('kind', DOC_TYPES.map((t) => [t, t]))),
+    row('Tipo', kind),
+    row('Anno a cui si riferisce', docYear),
     row('File (PDF, foto o XML dell\'INPS)', h('input', { type: 'file', name: 'file', accept: 'application/pdf,image/*,.xml,text/xml,application/xml', multiple: true, required: true })),
-    h('button', {}, `Carica nel ${state.year}`));
+    h('button', {}, 'Carica'));
   const list = documents.filter((d) => d.year === state.year).sort((a, b) => a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name));
   return [
     card('Carica documento', form, h('p', { className: 'note' }, 'I cedolini NoiPA si importano dalla scheda "Voci": i numeri vengono letti da soli e il PDF è salvato qui.')),
@@ -684,7 +725,7 @@ async function upgradePayslips({ entries, documents }) {
   }
 }
 
-const TABS = { andamento: ['Andamento', (data) => viewAndamento(data, state.year, { h, card, stat, eur, icons: CATEGORY_ICONS, upTo: recordedUpTo(data.entries) })], mese: ['Mese', viewMese], voci: ['Voci', viewVoci], documenti: ['Documenti', viewDocumenti], pensione: ['Pensione', viewPensione], dichiarazione: ['730', (data) => viewDichiarazione(data, state.year, { h, card, eur, dateIt, download, setCheck, setVerify })], guida: ['Guida', (data) => viewGuida(data, state.year, { h, card, eur })], profilo: ['Profilo', viewProfilo] };
+const TABS = { andamento: ['Andamento', (data) => viewAndamento(data, state.year, { h, card, stat, eur, icons: CATEGORY_ICONS, upTo: recordedUpTo(data.entries) })], mese: ['Mese', viewMese], voci: ['Voci', viewVoci], documenti: ['Documenti', viewDocumenti], pensione: ['Pensione', viewPensione], dichiarazione: ['730', (data) => viewDichiarazione(data, state.year, { h, card, eur, dateIt, download, setCheck, setVerify, setYear })], guida: ['Guida', (data) => viewGuida(data, state.year, { h, card, eur, setYear })], profilo: ['Profilo', viewProfilo] };
 
 function setVerify(year, id, text) {
   const value = text.trim() === '' ? null : c.parseAmount(text);
@@ -758,8 +799,9 @@ async function render() {
 }
 
 const year = document.getElementById('year');
-year.append(...[2026, 2027].map((y) => h('option', { value: y }, String(y))));
-year.addEventListener('change', () => { state.year = Number(year.value); render(); });
+year.append(...Array.from({ length: lastYear - 2025 }, (_, i) => h('option', { value: 2026 + i }, String(2026 + i))));
+year.value = state.year;
+year.addEventListener('change', () => setYear(Number(year.value)));
 
 render().then(() => runSync()).catch(() => say('Non riesco ad aprire l\'archivio locale. Non usare la navigazione privata.', true));
 document.getElementById('view').addEventListener('input', () => { typing = true; });

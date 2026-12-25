@@ -75,7 +75,7 @@ async function github(route) {
   await mac.addExpense('spesa dal mac', '10');
   await mac.tab('Documenti');
   await mac.locator('[name=file]').setInputFiles({ name: 'ricevuta.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 prova') });
-  await mac.getByRole('button', { name: 'Carica nel 2026' }).click();
+  await mac.getByRole('button', { name: 'Carica', exact: true }).click();
   await mac.msg('Documenti salvati');
 
   isPrivate = false;

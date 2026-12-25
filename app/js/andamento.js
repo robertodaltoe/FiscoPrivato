@@ -96,7 +96,8 @@ function addizionaliCard(entries, profile, year, income, partial, { h, card, sta
 
 export function viewAndamento({ entries, profile }, year, ui) {
   const { h, card, stat, eur, icons, upTo } = ui;
-  if (year !== c.RULES.year) return [card('Andamento', h('p', {}, `Le regole caricate valgono solo per il ${c.RULES.year}.`))];
+  // Senza le regole dell'anno restano entrate, uscite e reddito; niente scaglioni né imposte.
+  const known = year === c.RULES.year;
   const months = c.trend(entries, year);
   const budget = c.budget(entries, year, upTo);
   const saved = c.savings(budget.months, upTo);
@@ -138,7 +139,8 @@ export function viewAndamento({ entries, profile }, year, ui) {
       h('span', {}, label, h('small', {}, `${eur(avg)} al mese`)),
       h('span', { className: 'amount' }, eur(total)), meter(total / max))))),
 
-    income > 0 && card('La tua IRPEF',
+    !known && card('La tua IRPEF', h('p', {}, `Scaglioni, imposta e addizionali del ${year} arrivano con l'aggiornamento delle regole.`)),
+    known && income > 0 && card('La tua IRPEF',
       h('div', { className: 'stats' },
         stat('Reddito tassabile', eur(income)),
         stat('Scaglione', pct(current.rate)),
@@ -157,7 +159,7 @@ export function viewAndamento({ entries, profile }, year, ui) {
 
     income > 0 && card('Reddito tassabile accumulato', chart(ui, { kind: 'line', label: 'Reddito tassabile accumulato mese per mese',
       series: [{ values: months.map((m) => m.taxable) }],
-      limits: [{ value: 2800000, text: '28.000: da qui 33%' }, ...(income > 4500000 ? [{ value: 5000000, text: '50.000: da qui 43%' }] : [])] })),
-    addizionaliCard(entries, profile, year, income, estimate.missing, ui),
+      limits: known ? [{ value: 2800000, text: '28.000: da qui 33%' }, ...(income > 4500000 ? [{ value: 5000000, text: '50.000: da qui 43%' }] : [])] : [] })),
+    known && addizionaliCard(entries, profile, year, income, estimate.missing, ui),
   ].filter(Boolean);
 }

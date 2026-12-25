@@ -127,6 +127,14 @@ export function repeatMonthly(date) {
   return [date, ...later];
 }
 
+// Spese ripetute arrivate a dicembre e non ancora presenti nel nuovo anno. Gli id sono fissi: due dispositivi non le raddoppiano.
+export function carryOver(entries, year) {
+  const present = new Set(inYear(entries, year, 'expense').map((e) => e.series));
+  return inYear(entries, year - 1, 'expense')
+    .filter((e) => e.series && e.date.slice(5, 7) === '12' && !present.has(e.series))
+    .flatMap((e) => repeatMonthly(`${year}-01-${e.date.slice(8, 10)}`).map((date) => ({ ...e, id: `${e.series}-${date}`, date })));
+}
+
 export function budget(entries, year, upTo = 12) {
   const groups = [...Object.entries(EXPENSES).map(([id, label]) => [label, (e) => e.type === 'expense' && e.category === id]),
     ['Salute', (e) => e.type === 'health'], ['Spese detraibili', (e) => e.type === 'other']];
